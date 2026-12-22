@@ -17,7 +17,12 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 {
+		if len(os.Args) > 2 && os.Args[1] == "help" && os.Args[2] == "mcp" {
+			os.Exit(runMCP([]string{"--help"}, os.Stdout, os.Stderr))
+		}
 		switch os.Args[1] {
+		case "mcp":
+			os.Exit(runMCP(os.Args[2:], os.Stdout, os.Stderr))
 		case "--version", "-v", "version":
 			fmt.Printf("vmup %s\n", version)
 			return

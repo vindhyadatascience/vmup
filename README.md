@@ -82,6 +82,16 @@ vmup doctor                                    # check prerequisites
 
 Every command takes `--json` and `--help`. Commands that cost money or destroy something ask first, and need `--yes` when there is no terminal to ask on. Exit codes: 0 success, 1 error, 2 invalid command line, 3 not confirmed, 4 busy. See the [command line reference](docs/reference/cli.md).
 
+## Use it from Claude and other AI assistants
+
+`vmup mcp` is an MCP server, so an assistant on your own subscription can manage your VMs. Set one up with:
+
+```bash
+vmup mcp install claude-code --write   # or claude-desktop, codex, gemini
+```
+
+Without `--write` it prints what to add yourself. Whatever costs money or destroys something returns a dry run first. See [Use vmup from Claude and other AI assistants](docs/usage/ai-assistants.md).
+
 ## How It Works
 
 - Project state is stored in `~/.vmup/projects/<vm-name>/` (terraform.tfvars, .terraform/, terraform.tfstate)

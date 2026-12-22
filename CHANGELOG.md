@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   need `--yes` when not run on a terminal. Plain `vmup` still opens the
   interactive interface; an unknown argument is now an error instead of opening
   it too.
+- `vmup mcp` lets Claude and other AI assistants drive vmup over the Model
+  Context Protocol: list, create, start, stop and destroy VMs, open tunnels,
+  manage data disks and copy files. Whatever costs money or destroys something
+  returns a dry run first and needs an explicit confirmation.
+  `vmup mcp install` prints the setup for Claude Desktop, Claude Code, Codex CLI
+  and Gemini CLI, or writes it with `--write`.
 
 ### Changed
 - Several vmup processes can now run side by side. Creating, updating or
