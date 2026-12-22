@@ -16,7 +16,9 @@ func client(t *testing.T, id string) Client {
 	for _, v := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(v, home)
 	}
-	t.Setenv("CODEX_HOME", "")
+	for _, v := range []string{"CODEX_HOME", "GEMINI_CLI_HOME", "GOOGLE_APPLICATION_CREDENTIALS"} {
+		t.Setenv(v, "")
+	}
 	c, ok := FindClient(id)
 	if !ok {
 		t.Fatalf("no client %s", id)
@@ -88,6 +90,34 @@ func TestWriteCodex(t *testing.T) {
 		if _, err := c.Write(exe); err == nil || read(t, path) != content {
 			t.Errorf("%q was not left alone: %v", content, err)
 		}
+	}
+}
+
+func TestCodexSnippet(t *testing.T) {
+	want := `[mcp_servers.vmup]
+command = "/opt/my apps/vmup"
+args = ["mcp"]
+env_vars = ["CLOUDSDK_CONFIG", "CLOUDSDK_ACTIVE_CONFIG_NAME", "CLOUDSDK_CORE_PROJECT", "CLOUDSDK_PYTHON", ` +
+		`"GOOGLE_APPLICATION_CREDENTIALS", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSH_AUTH_SOCK"]
+tool_timeout_sec = 1800`
+	if got := codexSnippet(exe); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestGeminiEnvironment(t *testing.T) {
+	c := client(t, "gemini")
+	if e := geminiEntry(exe); e.Env != nil {
+		t.Errorf("env without a credentials file: %v", e.Env)
+	}
+	home := t.TempDir()
+	t.Setenv("GEMINI_CLI_HOME", home)
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/keys/sa.json")
+	_, err := c.Write(exe)
+	noErr(t, err)
+	got := read(t, filepath.Join(home, ".gemini", "settings.json"))
+	if !strings.Contains(got, `"GOOGLE_APPLICATION_CREDENTIALS": "/keys/sa.json"`) {
+		t.Errorf("wrote %s", got)
 	}
 }
 
