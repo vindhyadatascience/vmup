@@ -13,12 +13,30 @@ export {
 } from "./models.js";
 
 export type {
+    Attachment,
+    Change,
+    Copy,
+    DataDirContents,
+    DataDirPlan,
+    DataDisk,
+    DataItem,
     Disk,
+    DiskConfig,
+    DiskPlan,
+    Image,
+    Images,
     Line,
+    MachineType,
+    MachineTypes,
     Op,
     Port,
     Preflight,
+    Progress,
     Question,
+    Settings,
     State,
-    VM
+    VM,
+    VMConfig,
+    VMInfo,
+    VMPlan
 } from "./models.js";

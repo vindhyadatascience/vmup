@@ -99,6 +99,7 @@ type TunnelManager interface {
 
 	StartTransferTunnel(cfg config.Config, localPort string) error
 	StopTransferTunnels()
+	StopTransferTunnel(vmName string)
 	FreeTransferPort(start int) string
 	ReuseTransferTunnel(vmName string) string
 }
@@ -233,9 +234,7 @@ func (realGCloud) SetMountOwnership(ctx context.Context, vm config.Config, mount
 }
 
 func (realGCloud) Copy(ctx context.Context, vm config.Config, spec TransferSpec, out io.Writer) error {
-	cmd := gcloud.SCPCommand(ctx, vm, spec)
-	cmd.Stdout, cmd.Stderr = out, out
-	return cmd.Run()
+	return gcloud.RunSCP(ctx, vm, spec, out)
 }
 
 func (realGCloud) HourlyRate(_ context.Context, cfg config.Config) float64 {

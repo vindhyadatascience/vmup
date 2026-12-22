@@ -84,7 +84,7 @@ Every command takes `--json` and `--help`. Commands that cost money or destroy s
 
 ## Desktop app
 
-`cmd/vmup-app` is a desktop app for the same VMs: a window that lists them with their live status, starts and stops them, and opens their tunnels in the browser, plus a menu bar (tray) icon for the running ones. It walks you through installing and logging in to `gcloud`. Tunnels are shared with the terminal programs, so each sees those the others opened. Creating VMs still takes the TUI or the command line.
+`cmd/vmup-app` is a desktop app that does everything the TUI does, in a window: create, edit, start, stop and destroy VMs, open their tunnels in the browser, manage data disks, copy files to and from a VM, and change the settings. A menu bar (tray) icon shows the running VMs. The app shows what it is about to create or change before it does so. It walks you through installing and logging in to `gcloud`. VMs, disks, settings and tunnels are shared with the terminal programs, so you can switch between them at any time.
 
 There is no download yet. To run it from source you need, besides Go and `gcloud`:
 

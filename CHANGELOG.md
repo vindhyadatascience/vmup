@@ -20,9 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns a dry run first and needs an explicit confirmation.
   `vmup mcp install` prints the setup for Claude Desktop, Claude Code, Codex CLI
   and Gemini CLI, or writes it with `--write`.
-- A desktop app, for now only built from source: it lists VMs with their live
-  status, starts and stops them, opens tunnels in the browser, helps with the
-  Google Cloud logins, and has a menu bar (tray) icon for the running VMs.
+- A desktop app, for now only built from source, that does what the interactive
+  interface does: create, edit, start, stop and destroy VMs, open tunnels in the
+  browser, manage data disks, copy files with a progress bar, and change the
+  settings. It shows the plan before it creates or changes anything, helps with
+  the Google Cloud logins, and has a menu bar (tray) icon for the running VMs.
 
 ### Changed
 - Several vmup processes can now run side by side. Creating, updating or

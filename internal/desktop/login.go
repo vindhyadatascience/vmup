@@ -22,7 +22,7 @@ func (a *App) Login(kind core.AuthKind) (int, error) {
 	if err := a.core.CheckGCloud(); err != nil {
 		return 0, err
 	}
-	return a.start(logins, "", title, func(ctx context.Context, _ *core.Core, o *operation) error {
+	return a.start(target{login: true}, title, func(ctx context.Context, _ *core.Core, o *operation) error {
 		a.change(func() { o.Login = kind })
 		a.log(o, LevelStep, "Continue in your browser...", false)
 		out := core.NewLineWriter(func(line string, replace bool) {

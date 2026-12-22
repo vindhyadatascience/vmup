@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/vindhyadatascience/vmup/internal/core"
@@ -23,8 +25,12 @@ const (
 
 // Op is an operation the user started.
 type Op struct {
-	ID int    `json:"id"`
-	VM string `json:"vm,omitempty"` // empty if it is not about one VM
+	ID   int    `json:"id"`
+	VM   string `json:"vm,omitempty"`   // empty if it is not about one VM
+	Disk string `json:"disk,omitempty"` // likewise
+	// Copies is set if it copies files, during which the VM can still be used.
+	Copies   bool      `json:"copies"`
+	Progress *Progress `json:"progress,omitempty"`
 	// Login is which login this is, or empty if it is something else.
 	Login      core.AuthKind `json:"login,omitempty"`
 	Title      string        `json:"title"`
@@ -34,6 +40,7 @@ type Op struct {
 	Message string `json:"message,omitempty"`
 	// NeedsLogin is the login that is missing, if that is why it failed.
 	NeedsLogin core.AuthKind `json:"needsLogin,omitempty"`
+	CanRetry   bool          `json:"canRetry"`        // Retry runs it again
 	Started    int64         `json:"started"`         // Unix milliseconds
 	Ended      int64         `json:"ended,omitempty"` // likewise
 }
@@ -56,26 +63,50 @@ const (
 	LevelWarning Level = "warning"
 )
 
-type operation struct {
-	Op
-	resource string // what no other operation may touch meanwhile
-	cancel   context.CancelFunc
-	lines    []Line
-	redraw   bool // the next line replaces the last one
+// Progress is how far an operation has got with what it is copying.
+type Progress struct {
+	Percent int    `json:"percent"` // of the current file
+	File    string `json:"file"`
+	Detail  string `json:"detail"` // the size, speed and time left
 }
 
-// Resources of operations that are not about one VM. No VM can have these names.
-const (
-	allVMs = "*"
-	logins = "#login"
-)
+type runFunc = func(ctx context.Context, c *core.Core, o *operation) error
 
-// conflict reports whether two operations may not run at once.
-func conflict(a, b string) bool {
-	if a == logins || b == logins {
-		return a == b
+type operation struct {
+	Op
+	target target
+	run    runFunc
+	cancel context.CancelFunc
+	lines  []Line
+	redraw bool // the next line replaces the last one
+}
+
+// target is what an operation works on, and so what no other may touch
+// meanwhile.
+type target struct {
+	vm, disk string // either may be empty
+	all      bool   // every VM and disk
+	login    bool   // the logins only
+
+	// A copy leaves the VM as it is, so other copies may run beside it, and so
+	// may operations on tunnels alone.
+	copies, tunnels bool
+}
+
+// conflicts reports whether operations on t and other may not run at once.
+func (t target) conflicts(other target) bool {
+	switch {
+	case t.login || other.login:
+		return t.login && other.login
+	case t.all || other.all:
+		return true
+	case t.disk != "" && t.disk == other.disk:
+		return true
+	case t.vm == "" || t.vm != other.vm:
+		return false
 	}
-	return a == b || a == allVMs || b == allVMs
+	beside := func(a, b target) bool { return a.copies && (b.copies || b.tunnels) }
+	return !beside(t, other) && !beside(other, t)
 }
 
 // partialError means an operation finished, but not all of it worked.
@@ -86,23 +117,25 @@ func (e *partialError) Error() string { return e.msg }
 // start runs fn in the background as an operation and returns its ID. fn gets a
 // Core of its own, whose events go to the operation's log and whose questions
 // end with it.
-func (a *App) start(resource, vm, title string, fn func(ctx context.Context, c *core.Core, o *operation) error) (int, error) {
+func (a *App) start(on target, title string, fn runFunc) (int, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.ctx.Err() != nil {
 		return 0, errors.New("vmup is quitting")
 	}
 	for _, o := range a.ops {
-		if o.Status == OpRunning && conflict(o.resource, resource) {
+		if o.Status == OpRunning && o.target.conflicts(on) {
 			return 0, fmt.Errorf("%q is still running: wait for it or cancel it first", o.Title)
 		}
 	}
 	a.nextID++
 	ctx, cancel := context.WithCancel(a.ctx)
 	o := &operation{
-		Op:       Op{ID: a.nextID, VM: vm, Title: title, Status: OpRunning, Started: time.Now().UnixMilli()},
-		resource: resource,
-		cancel:   cancel,
+		Op: Op{ID: a.nextID, VM: on.vm, Disk: on.disk, Copies: on.copies,
+			Title: title, Status: OpRunning, Started: time.Now().UnixMilli()},
+		target: on,
+		run:    fn,
+		cancel: cancel,
 	}
 	a.ops = append(a.ops, o)
 	for i := 0; len(a.ops) > maxOps && i < len(a.ops); {
@@ -134,10 +167,10 @@ func (a *App) start(resource, vm, title string, fn func(ctx context.Context, c *
 			a.mu.Lock()
 			a.opsEnded++
 			a.mu.Unlock()
-			if resource == logins || err != nil {
+			if on.login || err != nil {
 				a.checkPreflight() // the login may have expired
 			}
-			a.readVMs()
+			a.readAll()
 		}
 		a.change(func() { o.finish(ctx, err) })
 	}()
@@ -148,6 +181,7 @@ func (a *App) start(resource, vm, title string, fn func(ctx context.Context, c *
 func (o *operation) finish(ctx context.Context, err error) {
 	o.Ended = time.Now().UnixMilli()
 	o.Cancelling = false
+	o.Progress = nil
 	var (
 		partial  *partialError
 		declined *core.DeclinedError
@@ -166,6 +200,7 @@ func (o *operation) finish(ctx context.Context, err error) {
 			o.NeedsLogin = auth.Kind
 		}
 	}
+	o.CanRetry = o.Status == OpFailed || o.Status == OpPartial
 }
 
 func (a *App) logEvent(o *operation, e core.Event) {
@@ -177,6 +212,27 @@ func (a *App) logEvent(o *operation, e core.Event) {
 		level = LevelWarning
 	}
 	a.log(o, level, e.String(), replace)
+	if out, ok := e.(core.Output); ok && o.Copies {
+		if p := parseProgress(out.Line); p != nil {
+			a.change(func() { o.Progress = p })
+		}
+	}
+}
+
+// scp's progress meter: name, percentage, amount, speed, time.
+var meter = regexp.MustCompile(`^(.*?)\s+(\d{1,3})%\s+(\S+)\s+(\S+/s)\s*(.*?)\s*$`)
+
+func parseProgress(line string) *Progress {
+	m := meter.FindStringSubmatch(line)
+	if m == nil {
+		return nil
+	}
+	percent, _ := strconv.Atoi(m[2])
+	detail := m[3] + ", " + m[4]
+	if m[5] != "" {
+		detail += ", " + m[5]
+	}
+	return &Progress{Percent: min(percent, 100), File: m[1], Detail: detail}
 }
 
 // log adds a line to the operation's log. replace means the next one is to
@@ -197,7 +253,7 @@ func (a *App) log(o *operation, level Level, text string, replace bool) {
 
 // StartVM starts a VM if it is not running and opens its tunnels.
 func (a *App) StartVM(name string) (int, error) {
-	return a.start(name, name, "Start "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+	return a.start(target{vm: name}, "Start "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
 		res, err := c.StartVM(ctx, name)
 		if err != nil {
 			return err
@@ -208,7 +264,7 @@ func (a *App) StartVM(name string) (int, error) {
 
 // StopVM asks first, then closes a VM's tunnels and stops it.
 func (a *App) StopVM(name string) (int, error) {
-	return a.start(name, name, "Stop "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+	return a.start(target{vm: name}, "Stop "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
 		if !a.ask(ctx, Question{
 			Title:   "Stop " + name + "?",
 			Text:    "Its tunnels close and any programs running on it end. Its disks are kept.",
@@ -224,7 +280,7 @@ func (a *App) StopVM(name string) (int, error) {
 //
 //wails:ignore
 func (a *App) QuickStopVM(name string) (int, error) {
-	return a.start(name, name, "Stop "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+	return a.start(target{vm: name}, "Stop "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
 		return c.StopVM(ctx, name)
 	})
 }
@@ -233,7 +289,7 @@ const stopAllTitle = "Stop all VMs"
 
 // StopAll asks first, then closes all tunnels and stops all running VMs.
 func (a *App) StopAll() (int, error) {
-	return a.start(allVMs, "", stopAllTitle, func(ctx context.Context, c *core.Core, _ *operation) error {
+	return a.start(target{all: true}, stopAllTitle, func(ctx context.Context, c *core.Core, _ *operation) error {
 		results, err := c.StopAll(ctx)
 		if err != nil {
 			return err
@@ -253,7 +309,7 @@ func (a *App) StopAll() (int, error) {
 
 // StartTunnels opens a running VM's tunnels.
 func (a *App) StartTunnels(name string) (int, error) {
-	return a.start(name, name, "Open tunnels to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+	return a.start(target{vm: name, tunnels: true}, "Open tunnels to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
 		res, err := c.StartTunnels(ctx, name)
 		if err != nil {
 			return err
@@ -264,7 +320,7 @@ func (a *App) StartTunnels(name string) (int, error) {
 
 // StopTunnels closes a VM's tunnels, whichever program opened them.
 func (a *App) StopTunnels(name string) (int, error) {
-	return a.start(name, name, "Close tunnels to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+	return a.start(target{vm: name, tunnels: true}, "Close tunnels to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
 		return c.StopTunnels(ctx, name)
 	})
 }
@@ -279,6 +335,19 @@ func (a *App) Cancel(id int) {
 			}
 		}
 	})
+}
+
+// Retry runs an operation that failed again and returns the new one's ID.
+func (a *App) Retry(id int) (int, error) {
+	a.mu.Lock()
+	i := slices.IndexFunc(a.ops, func(o *operation) bool { return o.ID == id && o.CanRetry })
+	if i < 0 {
+		a.mu.Unlock()
+		return 0, errors.New("there is nothing to try again")
+	}
+	o := a.ops[i]
+	a.mu.Unlock()
+	return a.start(o.target, o.Title, o.run)
 }
 
 // tunnelsError is a *partialError if any tunnel failed, or nil.

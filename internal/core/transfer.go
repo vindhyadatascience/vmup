@@ -33,18 +33,8 @@ func (c *Core) Transfer(ctx context.Context, vm string, spec TransferSpec) error
 	if err != nil {
 		return err
 	}
-	if spec.Local = strings.TrimSpace(spec.Local); spec.Local == "" {
-		return &InvalidConfigError{Field: "local path", Reason: "it is empty"}
-	}
-	if strings.TrimSpace(spec.Remote) == "" {
-		return &InvalidConfigError{Field: "remote path", Reason: "it is empty"}
-	}
-	if spec.Direction == Upload {
-		info, err := os.Stat(config.CanonicalPath(spec.Local))
-		if err != nil {
-			return &InvalidConfigError{Field: "local path", Reason: err.Error()}
-		}
-		spec.Recurse = spec.Recurse || info.IsDir()
+	if spec, err = CheckTransfer(spec); err != nil {
+		return err
 	}
 	if err := c.checkLogin(ctx); err != nil {
 		return err
@@ -63,6 +53,24 @@ func (c *Core) Transfer(ctx context.Context, vm string, spec TransferSpec) error
 		return fmt.Errorf("copy failed: %w", err)
 	}
 	return nil
+}
+
+// CheckTransfer returns spec as Transfer would use it, or *InvalidConfigError.
+func CheckTransfer(spec TransferSpec) (TransferSpec, error) {
+	if spec.Local = strings.TrimSpace(spec.Local); spec.Local == "" {
+		return spec, &InvalidConfigError{Field: "local path", Reason: "it is empty"}
+	}
+	if strings.TrimSpace(spec.Remote) == "" {
+		return spec, &InvalidConfigError{Field: "remote path", Reason: "it is empty"}
+	}
+	if spec.Direction == Upload {
+		info, err := os.Stat(config.CanonicalPath(spec.Local))
+		if err != nil {
+			return spec, &InvalidConfigError{Field: "local path", Reason: err.Error()}
+		}
+		spec.Recurse = spec.Recurse || info.IsDir()
+	}
+	return spec, nil
 }
 
 // TransferTunnel is a tunnel to a VM's SSH port, for the user's own tools.
@@ -120,6 +128,10 @@ func (c *Core) transferTunnel(cfg config.Config, port string) TransferTunnel {
 // CloseTransferTunnels closes the transfer tunnels this process opened or
 // reused, leaving service tunnels and other processes' tunnels running.
 func (c *Core) CloseTransferTunnels() { c.Tunnels.StopTransferTunnels() }
+
+// CloseTransferTunnel closes the VM's transfer tunnel, whichever process opened
+// it.
+func (c *Core) CloseTransferTunnel(vm string) { c.Tunnels.StopTransferTunnel(vm) }
 
 // SSHCommand returns the command that opens a shell on the VM. It needs a
 // terminal.

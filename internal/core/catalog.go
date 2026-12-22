@@ -42,6 +42,16 @@ type Catalog interface {
 // user may not read it.
 func IsAccessDenied(err error) bool { return gcloud.IsAccessDenied(err) }
 
+// CommonMachineTypes are general-purpose machine types to recommend, or to offer
+// if a zone's own cannot be listed.
+var CommonMachineTypes = []MachineType{
+	{Name: "e2-highmem-2", GuestCpus: 2, MemoryMB: 16 * 1024},
+	{Name: "e2-highmem-4", GuestCpus: 4, MemoryMB: 32 * 1024},
+	{Name: "e2-highmem-8", GuestCpus: 8, MemoryMB: 64 * 1024},
+	{Name: "e2-standard-2", GuestCpus: 2, MemoryMB: 8 * 1024},
+	{Name: "e2-standard-4", GuestCpus: 4, MemoryMB: 16 * 1024},
+}
+
 // HourlyUSD estimates what a machine type costs per hour, or 0 if unknown.
 func HourlyUSD(machineType string, vcpus int, memoryGB float64, rates Rates) float64 {
 	return gcloud.CalculateHourlyRate(machineType, gcloud.MachineFamily(machineType), vcpus, memoryGB, rates)

@@ -28,6 +28,7 @@ export default function Activity({ state, logs, run }: { state: State; logs: Log
                     {MARKS[op.status]}
                   </span>
                   {op.title}
+                  {op.progress && ` (${op.progress.percent}%)`}
                   <time>{new Date(op.started).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
                 </button>
               </li>
@@ -45,7 +46,7 @@ const MARKS: Record<string, string> = { running: "", done: "✓", partial: "!", 
 function summary(op: Op): string {
   switch (op.status) {
     case "running":
-      return `${op.title}…`;
+      return op.progress ? `${op.title}: ${op.progress.percent}%` : `${op.title}…`;
     case "done":
       return `${op.title}: done`;
     case "cancelled":
@@ -65,27 +66,39 @@ function Log({ op, lines, run }: { op: Op; lines: Line[]; run: Run }) {
 
   return (
     <div className="log">
-      <div
-        className="lines"
-        ref={box}
-        onScroll={({ currentTarget: el }) => {
-          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-        }}
-      >
-        {lines.map((line) => line && <div key={line.index} className={line.level}>{line.text}</div>)}
-        {op.message && <div className={op.status === "failed" ? "failure" : "warning"}>{op.message}</div>}
-        {op.status === "cancelled" && <div className="output">Cancelled.</div>}
+      {op.progress && (
+        <div className="progress">
+          <span className="file">{op.progress.file}</span>
+          <progress max={100} value={op.progress.percent} aria-label={`${op.progress.file}: ${op.progress.percent}%`} />
+          <span>
+            {op.progress.percent}%, {op.progress.detail}
+          </span>
+        </div>
+      )}
+      <div className="body">
+        <div
+          className="lines"
+          ref={box}
+          onScroll={({ currentTarget: el }) => {
+            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          }}
+        >
+          {lines.map((line) => line && <div key={line.index} className={line.level}>{line.text}</div>)}
+          {op.message && <div className={op.status === "failed" ? "failure" : "warning"}>{op.message}</div>}
+          {op.status === "cancelled" && <div className="output">Cancelled.</div>}
+        </div>
+        {op.status === "running" && (
+          <button disabled={op.cancelling} onClick={() => run(App.Cancel(op.id))}>
+            {op.cancelling ? "Cancelling…" : "Cancel"}
+          </button>
+        )}
+        {op.status === "failed" && op.needsLogin && (
+          <button className="primary" onClick={() => run(App.Login(op.needsLogin!))}>
+            Log In
+          </button>
+        )}
+        {op.canRetry && <button onClick={() => run(App.Retry(op.id))}>Try Again</button>}
       </div>
-      {op.status === "running" && (
-        <button disabled={op.cancelling} onClick={() => run(App.Cancel(op.id))}>
-          {op.cancelling ? "Cancelling…" : "Cancel"}
-        </button>
-      )}
-      {op.status === "failed" && op.needsLogin && (
-        <button className="primary" onClick={() => run(App.Login(op.needsLogin!))}>
-          Log In
-        </button>
-      )}
     </div>
   );
 }

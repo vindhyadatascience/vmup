@@ -52,22 +52,6 @@ func (s *mtStore) getOrFetch(project, zone string) []core.MachineType {
 	return t
 }
 
-// --- Common machine types (hardcoded specs, used as fallback) ---
-
-type machineSpec struct {
-	Name     string
-	VCPUs    int
-	MemoryGB float64
-}
-
-var commonMachineTypes = []machineSpec{
-	{"e2-highmem-2", 2, 16},
-	{"e2-highmem-4", 4, 32},
-	{"e2-highmem-8", 8, 64},
-	{"e2-standard-2", 2, 8},
-	{"e2-standard-4", 4, 16},
-}
-
 // --- Messages ---
 
 type configDoneMsg struct {
@@ -646,20 +630,15 @@ func buildImageArchMap(custom, standard []core.Image) map[string]string {
 // of that architecture are included so the choice can't mismatch the selected
 // image. Falls back to the curated common list when the API returned none.
 func (m *configModel) buildMachineOptions(mts []core.MachineType, wantArch string) []huh.Option[string] {
-	recommended := make(map[string]bool, len(commonMachineTypes))
-	for _, c := range commonMachineTypes {
+	recommended := make(map[string]bool, len(core.CommonMachineTypes))
+	for _, c := range core.CommonMachineTypes {
 		recommended[c.Name] = true
 	}
 
 	// Fall back to the curated common list when the API returned nothing.
 	if len(mts) == 0 {
-		for _, c := range commonMachineTypes {
-			mts = append(mts, core.MachineType{
-				Name:      c.Name,
-				GuestCpus: c.VCPUs,
-				MemoryMB:  int(c.MemoryGB * 1024),
-			})
-		}
+		mts = core.CommonMachineTypes
+
 	}
 
 	// Filter by architecture.

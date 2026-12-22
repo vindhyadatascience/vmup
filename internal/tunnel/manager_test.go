@@ -86,6 +86,18 @@ func TestStalePIDKeepsNewerFile(t *testing.T) {
 	}
 }
 
+func TestStopTransferTunnel(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m := NewManager()
+	fakeTunnel(t, "vmup-test-vm", TransferRemotePort)
+	other, _ := fakeTunnel(t, "vmup-test-vm2", TransferRemotePort)
+	m.StopTransferTunnel("vmup-test-vm")
+	waitGone(t, m, "vmup-test-vm")
+	if got := m.TransferTunnelPort("vmup-test-vm2"); got != other {
+		t.Errorf("the other VM's transfer tunnel is gone (port %q)", got)
+	}
+}
+
 func TestStopTransferTunnelsSparesOtherProcesses(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := NewManager()

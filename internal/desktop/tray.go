@@ -47,7 +47,7 @@ func (a *App) TrayMenu(st State) []TrayItem {
 
 func (a *App) trayVM(st State, vm VM) []TrayItem {
 	for _, op := range st.Ops {
-		if op.Status == OpRunning && (op.VM == vm.Name || op.Title == stopAllTitle) {
+		if op.Status == OpRunning && !op.Copies && (op.VM == vm.Name || op.Title == stopAllTitle) {
 			return []TrayItem{{Label: op.Title + "…"}}
 		}
 	}
