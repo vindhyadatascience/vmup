@@ -1,0 +1,17 @@
+{
+	"fixed": {
+		"file_version": "0.1.0",
+		"product_version": "0.1.0"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "0.1.0",
+			"ProductVersion": "0.1.0",
+			"CompanyName": "Vindhya Data Science, Inc.",
+			"FileDescription": "vmup",
+			"LegalCopyright": "Copyright 2026 Vindhya Data Science, Inc.",
+			"ProductName": "vmup",
+			"Comments": "Manage Google Cloud VMs and their tunnels"
+		}
+	}
+}

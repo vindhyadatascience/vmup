@@ -1,0 +1,137 @@
+version: '3'
+
+# Builds the vmup desktop app. Run the tasks from this directory with the Wails
+# CLI, whose version must match github.com/wailsapp/wails/v3 in go.mod:
+#
+#   wails3 task dev        run it, rebuilding on changes
+#   wails3 task build      bin/vmup-app, for this system
+#   wails3 task package    macOS: bin/vmup.app, signed ad hoc
+#   wails3 task run        build and start it
+#   wails3 task bindings   update frontend/bindings after changing internal/desktop
+#   wails3 task icons      update the icons after changing build/appicon.svg
+#
+# VERSION=1.2.3 sets the version, which is otherwise taken from git. GOOS=windows
+# builds for Windows on any system; macOS and Linux need a build on themselves.
+
+vars:
+  APP_NAME: vmup-app
+  BUNDLE_NAME: vmup
+  BUNDLE_ID: com.vindhyadatascience.vmup
+  BIN_DIR: bin
+  GOOS: '{{.GOOS | default OS}}'
+  GOARCH: '{{.GOARCH | default ARCH}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9265}}'
+  VERSION:
+    sh: 'echo "{{.VERSION}}" | grep . || git describe --tags --always --dirty 2>/dev/null || echo dev'
+  BINARY: '{{.BIN_DIR}}/{{.APP_NAME}}{{if eq .GOOS "windows"}}.exe{{end}}'
+
+tasks:
+  dev:
+    summary: Runs the app, rebuilding on changes
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  build:
+    summary: Builds the app (DEV=true for a development build)
+    deps: [frontend]
+    vars:
+      TAGS: '{{if ne .DEV "true"}}production{{end}}{{if eq .GOOS "linux"}},desktop{{end}}'
+      LDFLAGS: '-X main.version={{.VERSION}}{{if eq .DEV "true"}} -X main.appID={{.BUNDLE_ID}}.dev{{else}} -s -w{{if eq .GOOS "windows"}} -H windowsgui{{end}}{{end}}'
+    env:
+      GOOS: '{{.GOOS}}'
+      GOARCH: '{{.GOARCH}}'
+      CGO_ENABLED: '{{if eq .GOOS "windows"}}0{{else}}1{{end}}'
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CGO_CFLAGS: '{{if eq .GOOS "darwin"}}-mmacosx-version-min=12.0{{end}}'
+      CGO_LDFLAGS: '{{if eq .GOOS "darwin"}}-mmacosx-version-min=12.0{{end}}'
+    cmds:
+      - cmd: '{{if eq .GOOS "windows"}}wails3 generate syso -arch {{.GOARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out wails_windows_{{.GOARCH}}.syso{{else}}true{{end}}'
+      - defer: rm -f wails_windows_{{.GOARCH}}.syso
+      - go build -trimpath -buildvcs=false -tags "{{trimPrefix "," .TAGS}}" -ldflags "{{.LDFLAGS}}" -o "{{.BINARY}}" .
+
+  package:
+    summary: Builds bin/vmup.app, signed ad hoc
+    platforms: [darwin]
+    cmds:
+      - task: build
+      - task: bundle
+        vars: {APP: '{{.BIN_DIR}}/{{.BUNDLE_NAME}}.app', PLIST: build/darwin/Info.plist}
+
+  run:
+    summary: Builds and starts the app
+    cmds:
+      - task: build
+        vars: {DEV: "true"}
+      - task: run:built
+
+  run:built:
+    internal: false
+    summary: Starts the development build there is
+    cmds:
+      - task: 'run:{{if eq OS "darwin"}}darwin{{else}}other{{end}}'
+
+  run:darwin:
+    internal: true
+    vars:
+      APP: '{{.BIN_DIR}}/{{.BUNDLE_NAME}}.dev.app'
+    cmds:
+      - task: bundle
+        vars: {APP: '{{.APP}}', PLIST: build/darwin/Info.dev.plist}
+      - '"{{.APP}}/Contents/MacOS/{{.APP_NAME}}"'
+
+  run:other:
+    internal: true
+    cmds:
+      - '"{{.BINARY}}"'
+
+  bundle:
+    internal: true
+    vars:
+      # Info.plist takes numbers only.
+      NUMERIC:
+        sh: 'echo "{{.VERSION}}" | sed "s/^v//" | grep -oE "^[0-9]+\.[0-9]+\.[0-9]+" || echo 0.0.0'
+    cmds:
+      - rm -rf "{{.APP}}"
+      - mkdir -p "{{.APP}}/Contents/MacOS" "{{.APP}}/Contents/Resources"
+      - cp "{{.BINARY}}" "{{.APP}}/Contents/MacOS/"
+      - cp build/darwin/icons.icns "{{.APP}}/Contents/Resources/"
+      - cp "{{.PLIST}}" "{{.APP}}/Contents/Info.plist"
+      - plutil -replace CFBundleShortVersionString -string "{{.NUMERIC}}" "{{.APP}}/Contents/Info.plist"
+      - plutil -replace CFBundleVersion -string "{{.NUMERIC}}" "{{.APP}}/Contents/Info.plist"
+      - xattr -cr "{{.APP}}"
+      - codesign --force --sign - "{{.APP}}"
+
+  bindings:
+    summary: Generates the TypeScript bindings of the Go services
+    sources: ['*.go', ../../internal/desktop/*.go, ../../go.mod]
+    generates: [frontend/bindings/**/*]
+    cmds:
+      - wails3 generate bindings -ts -i -clean=true {{if eq OS "linux"}}-f "-tags desktop"{{end}}
+
+  frontend:deps:
+    dir: frontend
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci --no-audit --no-fund
+
+  frontend:
+    summary: Builds the frontend into frontend/dist
+    deps: [bindings, 'frontend:deps']
+    dir: frontend
+    sources: [src/**/*, public/**/*, bindings/**/*, index.html, package-lock.json, tsconfig.json, vite.config.ts]
+    generates: [dist/index.html]
+    cmds:
+      - npm run build
+
+  dev:frontend:
+    deps: ['frontend:deps']
+    dir: frontend
+    cmds:
+      - npm run dev -- --port {{.VITE_PORT}} --strictPort
+
+  icons:
+    summary: Renders the icons from build/appicon.svg (needs rsvg-convert)
+    cmds:
+      - rsvg-convert -w 1024 build/appicon.svg -o build/appicon.png
+      - wails3 generate icons -input build/appicon.png -macfilename build/darwin/icons.icns -windowsfilename build/windows/icon.ico
