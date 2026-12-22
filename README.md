@@ -82,6 +82,33 @@ vmup doctor                                    # check prerequisites
 
 Every command takes `--json` and `--help`. Commands that cost money or destroy something ask first, and need `--yes` when there is no terminal to ask on. Exit codes: 0 success, 1 error, 2 invalid command line, 3 not confirmed, 4 busy. See the [command line reference](docs/reference/cli.md).
 
+## Desktop app
+
+`cmd/vmup-app` is a desktop app for the same VMs: a window that lists them with their live status, starts and stops them, and opens their tunnels in the browser, plus a menu bar (tray) icon for the running ones. It walks you through installing and logging in to `gcloud`. Tunnels are shared with the terminal programs, so each sees those the others opened. Creating VMs still takes the TUI or the command line.
+
+There is no download yet. To run it from source you need, besides Go and `gcloud`:
+
+- [Node.js](https://nodejs.org/) 22 or newer
+- The Wails CLI, in the version `go.mod` names:
+
+  ```bash
+  go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+  ```
+
+- macOS: the Xcode command line tools (`xcode-select --install`). Linux: a C compiler and the GTK 4 and WebKitGTK 6.0 development packages (`libgtk-4-dev libwebkitgtk-6.0-dev` on Debian and Ubuntu).
+
+Then, in `cmd/vmup-app`:
+
+```bash
+wails3 task run        # build and start it
+wails3 task dev        # the same, rebuilding on changes
+wails3 task package    # macOS: bin/vmup.app, to copy to /Applications
+```
+
+Closing the window leaves the app in the menu bar; quit it from there. After changing `internal/desktop`, run `wails3 task bindings` and commit the result.
+
+On Linux, plain `go build ./...` leaves the app's user interface out, so that it works without GTK. The tasks above add the build tag `desktop`, which includes it.
+
 ## Use it from Claude and other AI assistants
 
 `vmup mcp` is an MCP server, so an assistant on your own subscription can manage your VMs. Set one up with:
