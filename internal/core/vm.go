@@ -174,8 +174,8 @@ func (c *Core) describe(ctx context.Context, cfgs []config.Config) ([]VM, error)
 type Change struct {
 	Field    string
 	From, To string
-	// Replaces means Google Cloud cannot change it in place: the VM would be
-	// destroyed, boot disk included, and created anew.
+	// Replaces means terraform may be unable to change it in place, and would
+	// then destroy the VM, boot disk included, and create it anew.
 	Replaces bool
 }
 
@@ -189,7 +189,7 @@ type VMPlan struct {
 	HourlyUSD float64
 }
 
-// Replaces reports whether applying the plan destroys and recreates the VM.
+// Replaces reports whether applying the plan may destroy and recreate the VM.
 func (p VMPlan) Replaces() bool {
 	for _, ch := range p.Changes {
 		if ch.Replaces {
@@ -258,6 +258,8 @@ func planVM(cfg config.Config) (VMPlan, error) {
 		{"region", old.Region, cfg.Region, true, true},
 		{"zone", old.Zone, cfg.Zone, true, true},
 		{"machine type", old.MachineType, cfg.MachineType, true, false},
+		// Newer Google providers resize in place, but each VM stays on the
+		// provider version it was created with, and older ones replace it.
 		{"boot disk size", old.BootDiskSize, cfg.BootDiskSize, true, true},
 		{"port mapping", old.PortMapping, cfg.PortMapping, false, false},
 	} {
@@ -299,7 +301,7 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 	if !plan.Create {
 		q.Action, q.Text = ActionUpdate, fmt.Sprintf("Update VM '%s'?", name)
 		if plan.Replaces() {
-			q.Text = fmt.Sprintf("Update VM '%s'? This destroys and recreates it, boot disk included.", name)
+			q.Text = fmt.Sprintf("Update VM '%s'? This may destroy and recreate it, boot disk included.", name)
 		}
 	}
 	if err := c.confirm(q); err != nil {
