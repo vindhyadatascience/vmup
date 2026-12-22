@@ -8,12 +8,16 @@ import type { Events } from "@wailsio/runtime";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as desktop$0 from "../../../../vindhyadatascience/vmup/internal/desktop/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as pty$0 from "../../../../vindhyadatascience/vmup/internal/pty/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "lines": desktop$0.Line[] | null;
             "state": desktop$0.State;
+            "term": pty$0.Output;
         }
     }
 }

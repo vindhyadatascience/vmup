@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
-import { Clipboard, Dialogs } from "@wailsio/runtime";
+import { Dialogs } from "@wailsio/runtime";
+import { copy, inBrowser } from "./clipboard";
 import { errorText } from "./service";
 
 /** A form in the main area. Children are its fields. */
@@ -170,12 +171,6 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
     </dl>
   );
 }
-
-// Only the test build runs in a browser, whose page comes from a web server. It
-// has no native clipboard or dialogs.
-const inBrowser = /^https?:$/.test(location.protocol) && !location.hostname.startsWith("wails");
-
-const copy = (text: string) => (inBrowser ? navigator.clipboard.writeText(text) : Clipboard.SetText(text));
 
 export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

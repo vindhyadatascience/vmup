@@ -20,6 +20,7 @@ import (
 	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/gcloud"
+	"github.com/vindhyadatascience/vmup/internal/pty"
 )
 
 // fakeGCloud panics on anything not faked.
@@ -168,6 +169,7 @@ type env struct {
 	states chan State
 	opened chan string
 	quit   chan bool
+	terms  chan pty.Output
 	mu     sync.Mutex
 	lines  map[int][]string // by operation, as the user interface builds them
 	shown  atomic.Int32
@@ -197,10 +199,14 @@ func setup(t *testing.T) *env {
 		states: make(chan State, 1000),
 		opened: make(chan string, 10),
 		quit:   make(chan bool, 1),
+		terms:  make(chan pty.Output, 1000),
 		lines:  map[int][]string{},
 	}
 	e.App = New(&core.Core{GCloud: e.g, Terraform: e.tf, Tunnels: e.tun, FrontEnd: "app"}, "test", Hooks{
 		Emit: func(name string, data any) {
+			if name == EventTerm {
+				e.terms <- data.(pty.Output)
+			}
 			if name != EventLines {
 				return
 			}
