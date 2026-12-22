@@ -32,6 +32,8 @@ You can also build directly with `go build -o vmup .`.
   see [Desktop app](README.md#desktop-app) for building it
 - `internal/desktop/` — what the desktop app does, without Wails: background
   operations, state and the tray menu
+- `internal/fakecloud/` — a pretend Google Cloud for trying out and testing the
+  desktop app; see [TESTING.md](TESTING.md)
 - `internal/gcloud/` — gcloud CLI / Compute API integration
 - `internal/config/` — settings and `terraform.tfvars` read/write
 - `internal/platform/` — environment detection helpers

@@ -123,6 +123,10 @@ type Core struct {
 	// means no.
 	Confirm func(Question) bool
 
+	// DataRoot, if set, is a directory SetDataDir may not lead out of. It keeps
+	// a Core over a pretend cloud away from the user's real VMs.
+	DataRoot string
+
 	// SSHTimeout is how long to wait for a VM to accept SSH connections.
 	SSHTimeout time.Duration
 

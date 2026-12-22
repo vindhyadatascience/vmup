@@ -1,4 +1,4 @@
-//go:build !linux || desktop
+//go:build !server && (!linux || desktop)
 
 package main
 

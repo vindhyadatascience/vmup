@@ -48,6 +48,11 @@ type Hooks struct {
 	OpenURL func(url string) error
 	// Quit ends the program.
 	Quit func()
+
+	// LoginCommand and OpenTerminal replace what logs in to Google Cloud and
+	// what opens a terminal window. nil means the real thing.
+	LoginCommand func(core.AuthKind) *exec.Cmd
+	OpenTerminal func(*exec.Cmd) error
 }
 
 // App is the service the user interface calls. Methods
@@ -95,6 +100,12 @@ func New(c *core.Core, version string, hooks Hooks) *App {
 		openTerminal: openTerminal,
 		kick:         make(chan struct{}, 1),
 		dirty:        make(chan struct{}, 1),
+	}
+	if hooks.LoginCommand != nil {
+		a.loginCommand = hooks.LoginCommand
+	}
+	if hooks.OpenTerminal != nil {
+		a.openTerminal = hooks.OpenTerminal
 	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.state = State{Version: version, VMs: []VM{}, Disks: []DataDisk{}, Settings: readSettings()}
