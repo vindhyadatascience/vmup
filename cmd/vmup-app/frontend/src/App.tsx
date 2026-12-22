@@ -7,6 +7,7 @@ import DiskList from "./DiskList";
 import type { Go, Page } from "./pages";
 import SettingsPage from "./SettingsPage";
 import Setup, { LoginNotice } from "./Setup";
+import Terminals from "./Terminals";
 import VMForm from "./VMForm";
 import VMInfo from "./VMInfo";
 import VMList from "./VMList";
@@ -15,6 +16,7 @@ import { App as Service, useCalls, useService, type Run, type State } from "./se
 const TABS = [
   { at: "vms", label: "VMs" },
   { at: "disks", label: "Data Disks" },
+  { at: "terminals", label: "Terminals" },
   { at: "settings", label: "Settings" },
 ] as const;
 
@@ -64,8 +66,8 @@ export default function App() {
         </div>
       )}
 
-      <main>
-        {needsSetup && !skipSetup && page.at !== "settings" ? (
+      <main className={page.at === "terminals" ? "filled" : undefined}>
+        {needsSetup && !skipSetup && page.at !== "settings" && page.at !== "terminals" ? (
           <Setup state={state} run={run} onSkip={() => setSkipSetup(true)} />
         ) : (
           <>
@@ -88,6 +90,8 @@ function Current({ page, state, run, go }: { page: Page; state: State; run: Run;
       return <VMList state={state} run={run} go={go} />;
     case "disks":
       return <DiskList state={state} run={run} go={go} />;
+    case "terminals":
+      return <Terminals id={page.id} state={state} run={run} go={go} />;
     case "settings":
       return <SettingsPage settings={state.settings} go={go} />;
     case "new-vm":

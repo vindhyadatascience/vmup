@@ -16,10 +16,21 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as core$0 from "../core/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as pty$0 from "../pty/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * AckTerminal says that a terminal's output has been shown up to offset. If that
+ * falls too far behind, the program in it has to wait.
+ */
+export function AckTerminal(id: number, offset: number): $CancellablePromise<void> {
+    return $Call.ByID(1144974955, id, offset);
+}
 
 /**
  * Answer answers the question with that ID. It does nothing if the question has
@@ -45,10 +56,26 @@ export function AttachDisk(at: $models.Attachment): $CancellablePromise<number> 
 }
 
 /**
+ * AttachTerminal returns the recent output of a terminal in the app. What
+ * follows comes as EventTerm.
+ */
+export function AttachTerminal(id: number): $CancellablePromise<pty$0.Replay> {
+    return $Call.ByID(3046823007, id);
+}
+
+/**
  * Cancel stops a running operation. What it has done so far stays done.
  */
 export function Cancel(id: number): $CancellablePromise<void> {
     return $Call.ByID(4248391656, id);
+}
+
+/**
+ * CloseTerminal closes a terminal in the app and ends what is running in it. If
+ * that may be something of value it asks first.
+ */
+export function CloseTerminal(id: number): $CancellablePromise<void> {
+    return $Call.ByID(2128647814, id);
 }
 
 /**
@@ -105,6 +132,14 @@ export function DetachDisk(disk: string, vm: string): $CancellablePromise<number
  */
 export function DetachDisks(vm: string, disks: string[] | null): $CancellablePromise<number> {
     return $Call.ByID(229485453, vm, disks);
+}
+
+/**
+ * DetachTerminal says that a terminal is no longer shown, but its output was up
+ * to offset.
+ */
+export function DetachTerminal(id: number, offset: number): $CancellablePromise<void> {
+    return $Call.ByID(1015339289, id, offset);
 }
 
 /**
@@ -174,10 +209,26 @@ export function OpenInstallPage(): $CancellablePromise<void> {
 }
 
 /**
+ * OpenLink opens a link from a terminal in the browser. Programs print what they
+ * like, so it has to be a web page.
+ */
+export function OpenLink(link: string): $CancellablePromise<void> {
+    return $Call.ByID(2016018842, link);
+}
+
+/**
  * OpenSSH opens a terminal window with a shell on a VM.
  */
 export function OpenSSH(name: string): $CancellablePromise<void> {
     return $Call.ByID(629573032, name);
+}
+
+/**
+ * OpenShell opens a terminal in the app with a shell on this computer and
+ * returns its ID.
+ */
+export function OpenShell(): $CancellablePromise<number> {
+    return $Call.ByID(4218830804);
 }
 
 /**
@@ -193,6 +244,14 @@ export function OpenTransferTunnel(vm: string): $CancellablePromise<number> {
  */
 export function OpenTunnel(vm: string, local: string): $CancellablePromise<void> {
     return $Call.ByID(2922702124, vm, local);
+}
+
+/**
+ * OpenVMTerminal opens a terminal in the app with a shell on a VM and returns
+ * its ID.
+ */
+export function OpenVMTerminal(name: string): $CancellablePromise<number> {
+    return $Call.ByID(429722687, name);
 }
 
 /**
@@ -233,11 +292,26 @@ export function Refresh(): $CancellablePromise<void> {
 }
 
 /**
+ * ReopenTerminal puts a new terminal in the place of one that has ended and
+ * returns its ID.
+ */
+export function ReopenTerminal(id: number): $CancellablePromise<number> {
+    return $Call.ByID(159879687, id);
+}
+
+/**
  * ResizeDisk carries out a plan from PlanResize that the user has approved. It
  * asks again only if the disk has another size by now.
  */
 export function ResizeDisk(plan: $models.DiskPlan): $CancellablePromise<number> {
     return $Call.ByID(3106516555, plan);
+}
+
+/**
+ * ResizeTerminal sets the size of a terminal in the app in characters.
+ */
+export function ResizeTerminal(id: number, cols: number, rows: number): $CancellablePromise<void> {
+    return $Call.ByID(1235439166, id, cols, rows);
 }
 
 /**
@@ -310,6 +384,13 @@ export function StopVM(name: string): $CancellablePromise<number> {
  */
 export function TransferCommands(vm: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(3349923223, vm);
+}
+
+/**
+ * TypeInTerminal sends what the user typed to a terminal in the app.
+ */
+export function TypeInTerminal(id: number, text: string): $CancellablePromise<void> {
+    return $Call.ByID(1295388337, id, text);
 }
 
 /**

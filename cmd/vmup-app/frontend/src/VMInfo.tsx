@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CopyButton, Facts, useLoad } from "./form";
 import type { Go } from "./pages";
+import { openTerminal } from "./Terminals";
 import { App, type Run, type State } from "./service";
 
 /** A VM's configuration, its password and how to reach it. */
@@ -54,9 +55,12 @@ export default function VMInfo({ name, state, run, go }: { name: string; state: 
         <button onClick={() => go({ at: "vms" })}>Back</button>
         <button onClick={() => go({ at: "edit-vm", vm: name })}>Edit…</button>
         {vm?.state === "running" && (
-          <button className="primary" onClick={() => run(App.OpenSSH(name))}>
-            Open Terminal
-          </button>
+          <>
+            <button onClick={() => run(App.OpenSSH(name))}>Open in Another Terminal</button>
+            <button className="primary" onClick={() => openTerminal(App.OpenVMTerminal(name), run, go)}>
+              Terminal
+            </button>
+          </>
         )}
       </div>
     </section>

@@ -20,8 +20,10 @@ type State struct {
 	Loaded     bool `json:"loaded"`
 	Refreshing bool `json:"refreshing"`
 	// Ops are the running and recent operations, newest first.
-	Ops      []Op      `json:"ops"`
-	Question *Question `json:"question"` // waiting for Answer, or null
+	Ops []Op `json:"ops"`
+	// Terminals are those in the app, oldest first.
+	Terminals []Terminal `json:"terminals"`
+	Question  *Question  `json:"question"` // waiting for Answer, or null
 }
 
 // Preflight says which prerequisites are in place.

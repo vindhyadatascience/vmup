@@ -22,6 +22,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/vindhyadatascience/vmup/internal/desktop"
+	"github.com/vindhyadatascience/vmup/internal/pty"
 )
 
 // version is set by the Taskfile with -X main.version.
@@ -36,6 +37,7 @@ var frontend embed.FS
 func init() {
 	application.RegisterEvent[desktop.State](desktop.EventState)
 	application.RegisterEvent[[]desktop.Line](desktop.EventLines)
+	application.RegisterEvent[pty.Output](desktop.EventTerm)
 }
 
 func main() {

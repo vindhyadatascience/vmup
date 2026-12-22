@@ -18,3 +18,8 @@ export const Lines = "lines";
  */
 export const State = "state";
 
+/**
+ * Name of the custom event "term".
+ */
+export const Term = "term";
+

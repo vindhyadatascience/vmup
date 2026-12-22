@@ -248,3 +248,35 @@ fieldset .check { margin-top: 6px; }
 .progress { flex: none; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--dim); }
 .progress progress { flex: 1; min-width: 80px; accent-color: var(--accent); }
 .progress .file { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+main.filled { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+main.filled > .notice { margin: 12px 16px; }
+.terminals { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.terminals > .problem { padding: 0 16px 8px; }
+.tabs { display: flex; align-items: center; gap: 8px; padding: 6px 16px; }
+.tabs > ul { flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; }
+.tab { display: flex; flex: none; align-items: center; border: 1px solid transparent; border-radius: 6px; color: var(--dim); }
+.tab.shown { background: var(--sunken); border-color: var(--line); color: var(--text); }
+.tab button { border: 0; background: none; }
+.tab button:first-child { display: flex; align-items: center; gap: 8px; padding-right: 4px; }
+.tab .close { padding: 4px 8px; color: var(--dim); font-size: 12px; }
+.tab .close:hover { color: var(--text); }
+.screen { position: relative; flex: 1; min-height: 0; padding: 8px 4px 4px 12px; background: var(--sunken); border-top: 1px solid var(--line); }
+.screen > div:first-child { height: 100%; overflow: hidden; }
+.ended { display: flex; align-items: center; gap: 8px; padding: 6px 16px; border-top: 1px solid var(--line); }
+/* Over the terminal: a change of its size would lose the selected match. */
+.find {
+  position: absolute;
+  top: 8px;
+  right: 20px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.find input { width: 200px; }

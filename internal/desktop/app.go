@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/vindhyadatascience/vmup/internal/core"
+	"github.com/vindhyadatascience/vmup/internal/pty"
 )
 
 // Names of the events App emits.
 const (
 	EventState = "state" // data: State
 	EventLines = "lines" // data: []Line, new or redrawn lines of the operations' logs
+	EventTerm  = "term"  // data: pty.Output, what a terminal in the app shows
 )
 
 // How often App looks for changes made elsewhere. Reading the VMs takes a few
@@ -53,6 +55,8 @@ type Hooks struct {
 	// what opens a terminal window. nil means the real thing.
 	LoginCommand func(core.AuthKind) *exec.Cmd
 	OpenTerminal func(*exec.Cmd) error
+	// SSHCommand replaces what connects a terminal in the app to a VM.
+	SSHCommand func(vm string) (*exec.Cmd, error)
 }
 
 // App is the service the user interface calls. Methods
@@ -68,12 +72,14 @@ type App struct {
 	loginCommand func(core.AuthKind) *exec.Cmd
 	importEnv    func(context.Context)
 	openTerminal func(*exec.Cmd) error
+	sshCommand   func(vm string) (*exec.Cmd, error)
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	kick   chan struct{} // asks for a refresh
 	dirty  chan struct{} // asks for an emit
 	wg     sync.WaitGroup
+	ptys   *pty.Manager // the terminals in state.Terminals
 
 	mu       sync.Mutex
 	state    State // Ops and Question are filled in by snapshot
@@ -85,8 +91,9 @@ type App struct {
 	readAt   time.Time // when the VMs were last read
 	opsEnded int       // counts operations that may have changed VMs
 
-	askingQuit bool // ConfirmQuit's question is up
-	quitting   bool // and was answered with yes
+	closing    map[int]bool // terminals about whose closing there is a question
+	askingQuit bool         // ConfirmQuit's question is up
+	quitting   bool         // and was answered with yes
 }
 
 // New returns an App driving c, whose Events and Confirm it does not use.
@@ -98,6 +105,8 @@ func New(c *core.Core, version string, hooks Hooks) *App {
 		loginCommand: core.LoginCommand,
 		importEnv:    importShellEnv,
 		openTerminal: openTerminal,
+		sshCommand:   core.SSHCommand,
+		closing:      map[int]bool{},
 		kick:         make(chan struct{}, 1),
 		dirty:        make(chan struct{}, 1),
 	}
@@ -107,8 +116,12 @@ func New(c *core.Core, version string, hooks Hooks) *App {
 	if hooks.OpenTerminal != nil {
 		a.openTerminal = hooks.OpenTerminal
 	}
+	if hooks.SSHCommand != nil {
+		a.sshCommand = hooks.SSHCommand
+	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
-	a.state = State{Version: version, VMs: []VM{}, Disks: []DataDisk{}, Settings: readSettings()}
+	a.ptys = pty.NewManager(a.terminalOutput, a.terminalEnded)
+	a.state = State{Version: version, VMs: []VM{}, Disks: []DataDisk{}, Terminals: []Terminal{}, Settings: readSettings()}
 	return a
 }
 
@@ -122,7 +135,8 @@ func (a *App) Start() {
 	go func() { defer a.wg.Done(); a.tunnelLoop() }()
 }
 
-// Stop cancels what is running and gives it a moment to end. Tunnels stay up.
+// Stop cancels what is running, closes the terminals in the app and gives it all
+// a moment to end. Tunnels stay up.
 // It does not insist: a Hook may be waiting for the very thread Stop is called on.
 //
 //wails:ignore
@@ -131,7 +145,11 @@ func (a *App) Stop() {
 	a.cancel()
 	a.mu.Unlock()
 	done := make(chan struct{})
-	go func() { a.wg.Wait(); close(done) }()
+	go func() {
+		a.ptys.CloseAll(time.Second)
+		a.wg.Wait()
+		close(done)
+	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
@@ -252,6 +270,7 @@ func (a *App) snapshot() State {
 	st := a.state
 	st.VMs = slices.Clone(a.state.VMs)
 	st.Disks = slices.Clone(a.state.Disks)
+	st.Terminals = slices.Clone(a.state.Terminals)
 	st.Ops = make([]Op, 0, len(a.ops))
 	for _, o := range slices.Backward(a.ops) {
 		st.Ops = append(st.Ops, o.Op)
