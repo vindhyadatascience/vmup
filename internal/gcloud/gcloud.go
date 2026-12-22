@@ -17,15 +17,24 @@ func IsInstalled() bool {
 	return err == nil
 }
 
-func HasAuth() bool {
-	cmd := exec.Command("gcloud", "auth", "print-access-token")
+// command builds a gcloud command that is killed when ctx is cancelled. gcloud
+// is a wrapper script, so its child can outlive it holding the output pipes;
+// WaitDelay keeps a cancelled command from hanging on them.
+func command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "gcloud", args...)
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
+func HasAuth(ctx context.Context) bool {
+	cmd := command(ctx, "auth", "print-access-token")
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	return cmd.Run() == nil
 }
 
-func HasADC() bool {
-	cmd := exec.Command("gcloud", "auth", "application-default", "print-access-token")
+func HasADC(ctx context.Context) bool {
+	cmd := command(ctx, "auth", "application-default", "print-access-token")
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	return cmd.Run() == nil
@@ -39,8 +48,8 @@ func ADCLoginCommand() *exec.Cmd {
 	return exec.Command("gcloud", "auth", "application-default", "login")
 }
 
-func StartInstance(cfg config.Config) error {
-	cmd := exec.Command("gcloud", "compute", "instances", "start",
+func StartInstance(ctx context.Context, cfg config.Config) error {
+	cmd := command(ctx, "compute", "instances", "start",
 		cfg.VMName,
 		"--project", cfg.ProjectID,
 		"--zone", cfg.Zone,
@@ -52,8 +61,8 @@ func StartInstance(cfg config.Config) error {
 	return nil
 }
 
-func StopInstance(cfg config.Config) error {
-	cmd := exec.Command("gcloud", "compute", "instances", "stop",
+func StopInstance(ctx context.Context, cfg config.Config) error {
+	cmd := command(ctx, "compute", "instances", "stop",
 		cfg.VMName,
 		"--project", cfg.ProjectID,
 		"--zone", cfg.Zone,
@@ -65,8 +74,8 @@ func StopInstance(cfg config.Config) error {
 	return nil
 }
 
-func InstanceStatus(vmName, projectID, zone string) string {
-	cmd := exec.Command("gcloud", "compute", "instances", "describe",
+func InstanceStatus(ctx context.Context, vmName, projectID, zone string) string {
+	cmd := command(ctx, "compute", "instances", "describe",
 		vmName,
 		"--project", projectID,
 		"--zone", zone,
@@ -91,12 +100,12 @@ const (
 // WaitForSSH polls until an SSH connection through IAP succeeds or the
 // timeout is reached. The onRetry callback is invoked before each retry so
 // the caller can report progress.
-func WaitForSSH(cfg config.Config, timeout time.Duration, onRetry func(attempt int, elapsed time.Duration)) error {
+func WaitForSSH(ctx context.Context, cfg config.Config, timeout time.Duration, onRetry func(attempt int, elapsed time.Duration)) error {
 	start := time.Now()
 	var lastErr string
 	for attempt := 1; ; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), sshAttemptTimeout)
-		cmd := exec.CommandContext(ctx, "gcloud", "compute", "ssh", cfg.VMName,
+		attemptCtx, cancel := context.WithTimeout(ctx, sshAttemptTimeout)
+		cmd := command(attemptCtx, "compute", "ssh", cfg.VMName,
 			"--project", cfg.ProjectID,
 			"--zone", cfg.Zone,
 			"--tunnel-through-iap",
@@ -115,6 +124,9 @@ func WaitForSSH(cfg config.Config, timeout time.Duration, onRetry func(attempt i
 		if err == nil {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if line := lastNonEmptyLine(stderr.String()); line != "" {
 			lastErr = line
 		}
@@ -130,7 +142,11 @@ func WaitForSSH(cfg config.Config, timeout time.Duration, onRetry func(attempt i
 		if onRetry != nil {
 			onRetry(attempt, elapsed)
 		}
-		time.Sleep(sshRetryInterval)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(sshRetryInterval):
+		}
 	}
 }
 

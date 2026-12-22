@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Several vmup processes can now run side by side. Creating, updating or
+  destroying a VM holds a per-VM lock and fails at once, naming the holder, if
+  another vmup is already changing that VM. Refreshing the list picks up tunnels
+  other vmup processes started.
+
 ## [1.9.0] - 2026-08-27
 
 ### Added
