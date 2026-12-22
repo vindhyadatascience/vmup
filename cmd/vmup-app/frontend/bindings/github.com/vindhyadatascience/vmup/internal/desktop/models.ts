@@ -6,12 +6,205 @@
 import * as core$0 from "../core/models.js";
 
 /**
+ * Attachment says how AttachDisk is to attach a disk to a VM.
+ */
+export interface Attachment {
+    "disk": string;
+    "vm": string;
+    "readOnly": boolean;
+
+    /**
+     * Mount also mounts it on the VM, now and at every boot. The rest applies
+     * only then.
+     */
+    "mount": boolean;
+
+    /**
+     * default /mnt/disks/<disk>
+     */
+    "mountPoint": string;
+
+    /**
+     * even if it has a filesystem; a blank disk is formatted anyway
+     */
+    "format": boolean;
+
+    /**
+     * "ext4" (the default) or "xfs"
+     */
+    "fsType": string;
+
+    /**
+     * who is to own the mount point; empty leaves it as it is
+     */
+    "owner": string;
+}
+
+/**
+ * Change is one setting that would change.
+ */
+export interface Change {
+    "field": string;
+    "from": string;
+    "to": string;
+}
+
+/**
+ * Copy describes files to copy between this computer and a VM.
+ */
+export interface Copy {
+    "vm": string;
+
+    /**
+     * from the VM to this computer
+     */
+    "download": boolean;
+    "local": string;
+    "remote": string;
+
+    /**
+     * needed to download a directory
+     */
+    "recurse": boolean;
+    "compress": boolean;
+}
+
+/**
+ * DataDirContents lists what a data directory holds.
+ */
+export interface DataDirContents {
+    "dir": string;
+    "vms": DataItem[] | null;
+    "disks": DataItem[] | null;
+}
+
+/**
+ * DataDirPlan says what changing the data directory would mean.
+ */
+export interface DataDirPlan {
+    "from": DataDirContents;
+    "to": DataDirContents;
+
+    /**
+     * CannotMove is why what From holds cannot be moved to To, or empty.
+     */
+    "cannotMove"?: string;
+}
+
+/**
+ * DataDisk is a data disk vmup manages, attached or not.
+ */
+export interface DataDisk {
+    "name": string;
+    "project": string;
+    "zone": string;
+    "type": string;
+    "sizeGB": string;
+
+    /**
+     * as Compute Engine calls it
+     */
+    "status": string;
+    "statusError"?: string;
+
+    /**
+     * the VMs it is attached to
+     */
+    "users": string[] | null;
+
+    /**
+     * attached so that several VMs can use it
+     */
+    "readOnly": boolean;
+
+    /**
+     * vmup has put a filesystem on it
+     */
+    "formatted": boolean;
+}
+
+/**
+ * DataItem is a VM or disk in a data directory.
+ */
+export interface DataItem {
+    "name": string;
+    "detail": string;
+}
+
+/**
  * Disk is an attached data disk.
  */
 export interface Disk {
     "name": string;
     "sizeGB": string;
     "readOnly": boolean;
+}
+
+/**
+ * DiskConfig describes a data disk to create or import.
+ */
+export interface DiskConfig {
+    "name": string;
+    "project": string;
+    "zone": string;
+
+    /**
+     * not needed to import it, and neither is SizeGB
+     */
+    "type": string;
+    "sizeGB": string;
+}
+
+/**
+ * DiskPlan says what CreateDisk or ResizeDisk would do.
+ */
+export interface DiskPlan {
+    "config": DiskConfig;
+
+    /**
+     * 0 when creating
+     */
+    "fromGB": number;
+    "toGB": number;
+
+    /**
+     * a rough estimate; 0 if not known
+     */
+    "monthlyUSD": number;
+}
+
+/**
+ * Image is an image a VM can be made from.
+ */
+export interface Image {
+    "project": string;
+    "name": string;
+    "family"?: string;
+
+    /**
+     * such as "X86_64"; empty if not known
+     */
+    "arch"?: string;
+}
+
+/**
+ * Images are the images to choose from.
+ */
+export interface Images {
+    /**
+     * from the project in the settings
+     */
+    "own": Image[] | null;
+
+    /**
+     * published by Google and others
+     */
+    "standard": Image[] | null;
+
+    /**
+     * what could not be read, and why
+     */
+    "notice"?: string;
 }
 
 /**
@@ -44,6 +237,39 @@ export interface Line {
 }
 
 /**
+ * MachineType is a kind of machine a zone offers.
+ */
+export interface MachineType {
+    "name": string;
+    "cpus": number;
+    "memoryGB": number;
+    "arch": string;
+
+    /**
+     * an estimate; 0 if not known
+     */
+    "hourlyUSD": number;
+
+    /**
+     * a good choice for most
+     */
+    "common": boolean;
+}
+
+/**
+ * MachineTypes are the machine types to choose from: the common ones, then the
+ * others, each from cheap to expensive.
+ */
+export interface MachineTypes {
+    "types": MachineType[] | null;
+
+    /**
+     * why these are only the common ones
+     */
+    "notice"?: string;
+}
+
+/**
  * Op is an operation the user started.
  */
 export interface Op {
@@ -53,6 +279,17 @@ export interface Op {
      * empty if it is not about one VM
      */
     "vm"?: string;
+
+    /**
+     * likewise
+     */
+    "disk"?: string;
+
+    /**
+     * Copies is set if it copies files, during which the VM can still be used.
+     */
+    "copies": boolean;
+    "progress"?: Progress | null;
 
     /**
      * Login is which login this is, or empty if it is something else.
@@ -71,6 +308,11 @@ export interface Op {
      * NeedsLogin is the login that is missing, if that is why it failed.
      */
     "needsLogin"?: core$0.AuthKind;
+
+    /**
+     * Retry runs it again
+     */
+    "canRetry": boolean;
 
     /**
      * Unix milliseconds
@@ -136,6 +378,22 @@ export interface Preflight {
 }
 
 /**
+ * Progress is how far an operation has got with what it is copying.
+ */
+export interface Progress {
+    /**
+     * of the current file
+     */
+    "percent": number;
+    "file": string;
+
+    /**
+     * the size, speed and time left
+     */
+    "detail": string;
+}
+
+/**
  * Question is put to the user in a dialog. Answer answers it.
  */
 export interface Question {
@@ -147,6 +405,27 @@ export interface Question {
      * label of the button that says yes
      */
     "confirm": string;
+
+    /**
+     * TypeName is what the user has to type before saying yes, if not empty.
+     */
+    "typeName"?: string;
+}
+
+/**
+ * Settings are the user's settings.
+ */
+export interface Settings {
+    /**
+     * where the VMs' and disks' configuration and state are kept
+     */
+    "dataDir": string;
+    "defaultDataDir": string;
+
+    /**
+     * whose images are offered first; may be empty
+     */
+    "imageProject": string;
 }
 
 /**
@@ -164,9 +443,11 @@ export interface State {
      */
     "preflight": Preflight | null;
     "vms": VM[] | null;
+    "disks": DataDisk[] | null;
+    "settings": Settings;
 
     /**
-     * Loaded is false until the VMs have been read once.
+     * Loaded is false until the VMs and disks have been read once.
      */
     "loaded": boolean;
     "refreshing": boolean;
@@ -201,8 +482,76 @@ export interface VM {
     "project": string;
     "zone": string;
     "machineType": string;
+    "image": string;
+    "bootDiskGB": string;
+    "username": string;
     "disks": Disk[] | null;
     "ports": Port[] | null;
+}
+
+/**
+ * VMConfig is what the user chooses about a VM.
+ */
+export interface VMConfig {
+    "name": string;
+    "username": string;
+
+    /**
+     * email domain of the user, who is given access
+     */
+    "userDomain": string;
+    "project": string;
+    "image": string;
+    "imageProject": string;
+    "region": string;
+    "zone": string;
+    "machineType": string;
+    "bootDiskGB": string;
+
+    /**
+     * "local:remote,..."
+     */
+    "ports": string;
+}
+
+/**
+ * VMInfo is what the list of VMs does not say about a VM.
+ */
+export interface VMInfo {
+    "config": VMConfig;
+
+    /**
+     * for services on the VM, such as RStudio
+     */
+    "password": string;
+
+    /**
+     * opens a shell on the VM
+     */
+    "sshCommand": string;
+}
+
+/**
+ * VMPlan says what ApplyVM would do.
+ */
+export interface VMPlan {
+    "config": VMConfig;
+    "create": boolean;
+
+    /**
+     * empty when creating
+     */
+    "changes": Change[] | null;
+
+    /**
+     * it may destroy the VM and create it anew
+     */
+    "replaces": boolean;
+
+    /**
+     * an estimate for the machine; 0 if not known
+     */
+    "hourlyUSD": number;
 }
 
 /**

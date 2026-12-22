@@ -107,7 +107,7 @@ func vmCreate(_ *app, fs *flag.FlagSet) runFunc {
 		if *size < 10 {
 			return result{}, &core.InvalidConfigError{Field: "boot disk size", Reason: "use at least 10 GB"}
 		}
-		if err := checkPorts(cfg.PortMapping); err != nil {
+		if err := core.CheckPortMapping(cfg.PortMapping); err != nil {
 			return result{}, err
 		}
 		// A zone is its region and a letter.
@@ -155,23 +155,6 @@ func vmCreate(_ *app, fs *flag.FlagSet) runFunc {
 			writeTunnels(w, tunnels)
 		}}, err
 	}
-}
-
-func checkPorts(mapping string) error {
-	valid := func(s string) bool {
-		n, err := strconv.ParseUint(s, 10, 16)
-		return err == nil && n > 0
-	}
-	if mapping == "" {
-		return nil
-	}
-	for _, pair := range strings.Split(mapping, ",") {
-		local, remote, _ := strings.Cut(strings.TrimSpace(pair), ":")
-		if !valid(local) || !valid(remote) {
-			return &core.InvalidConfigError{Field: "ports", Reason: fmt.Sprintf("%q is not LOCAL:REMOTE, for example 8787:8787", pair)}
-		}
-	}
-	return nil
 }
 
 // unfinished reports whether creating the VM failed earlier, leaving only its

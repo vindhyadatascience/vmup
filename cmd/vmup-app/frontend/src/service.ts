@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import * as App from "../bindings/github.com/vindhyadatascience/vmup/internal/desktop/app";
-import type { Line, Op, State, VM } from "../bindings/github.com/vindhyadatascience/vmup/internal/desktop";
+import type { Line, Op, State } from "../bindings/github.com/vindhyadatascience/vmup/internal/desktop";
 
 export { App };
-export type { Line, Op, State, VM };
-export type { Port, Question } from "../bindings/github.com/vindhyadatascience/vmup/internal/desktop";
+export type * from "../bindings/github.com/vindhyadatascience/vmup/internal/desktop";
 
 /** The logs of the operations, by operation ID and line index. */
 export type Logs = Record<number, Line[]>;
@@ -48,18 +47,27 @@ export function useService(): { state: State | null; logs: Logs } {
   return { state, logs };
 }
 
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 /** Runs calls that may be refused, and keeps the reason the last one was. */
 export function useCalls() {
   const [error, setError] = useState("");
   const run = useCallback((call: Promise<unknown>) => {
     setError("");
-    call.catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    call.catch((e: unknown) => setError(errorText(e)));
   }, []);
   return { run, error, clear: useCallback(() => setError(""), []) };
 }
 
 export type Run = ReturnType<typeof useCalls>["run"];
 
+/** The operation that keeps others from the VM. Copying files does not. */
 export function runningOp(state: State, vm: string): Op | undefined {
-  return state.ops?.find((op) => op.status === "running" && op.vm === vm);
+  return state.ops?.find((op) => op.status === "running" && op.vm === vm && !op.copies);
+}
+
+export function runningDiskOp(state: State, disk: string): Op | undefined {
+  return state.ops?.find((op) => op.status === "running" && op.disk === disk);
 }

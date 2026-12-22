@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/vindhyadatascience/vmup/internal/core"
@@ -13,6 +14,8 @@ type Question struct {
 	Title   string `json:"title"`
 	Text    string `json:"text,omitempty"`
 	Confirm string `json:"confirm"` // label of the button that says yes
+	// TypeName is what the user has to type before saying yes, if not empty.
+	TypeName string `json:"typeName,omitempty"`
 }
 
 type question struct {
@@ -29,6 +32,40 @@ func questionFor(q core.Question) Question {
 			Text:    "This closes every tunnel and stops every running VM, across all projects. Their disks are kept.",
 			Confirm: "Stop All",
 		}
+	case core.ActionDestroy:
+		return Question{
+			Title:    "Destroy " + q.VM + "?",
+			Text:     "This deletes the VM with its network and its boot disk, including everything on it. It cannot be undone. Data disks are kept.",
+			Confirm:  "Destroy VM",
+			TypeName: q.VM,
+		}
+	case core.ActionDeleteDisk:
+		return Question{
+			Title:    "Delete disk " + q.Disk + "?",
+			Text:     "This deletes the disk and all data on it. It cannot be undone.",
+			Confirm:  "Delete Disk",
+			TypeName: q.Disk,
+		}
+	case core.ActionFormatDisk:
+		return Question{
+			Title:   "Format disk " + q.Disk + "?",
+			Text:    "This erases all data on it.",
+			Confirm: "Erase and Format",
+		}
+	case core.ActionSwitchData:
+		return Question{Title: "Switch the data directory?", Text: q.Text, Confirm: "Switch"}
+	case core.ActionMoveData:
+		return Question{Title: "Move the data directory?", Text: q.Text, Confirm: "Move"}
+	case core.ActionCreate, core.ActionUpdate:
+		// Only asked if the plan the user has approved no longer holds.
+		text := "This is not what you reviewed: something else changed the VM since."
+		for _, ch := range q.Plan.Changes {
+			text += fmt.Sprintf("\n%s: %s → %s", ch.Field, ch.From, ch.To)
+		}
+		return Question{Title: q.Text, Text: text, Confirm: "Continue"}
+	case core.ActionResizeDisk: // likewise
+		return Question{Title: q.Text, Confirm: "Continue",
+			Text: fmt.Sprintf("Its size was changed since you reviewed this. It has %d GB now.", q.DiskPlan.FromGB)}
 	}
 	return Question{Title: q.Text, Confirm: "Continue"}
 }
@@ -84,7 +121,7 @@ func (a *App) ConfirmQuit() bool {
 	}
 	running := ""
 	for _, o := range a.ops {
-		if o.Status == OpRunning && o.resource != logins {
+		if o.Status == OpRunning && !o.target.login {
 			running = o.Title
 		}
 	}

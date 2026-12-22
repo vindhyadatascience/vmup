@@ -1,24 +1,58 @@
+import { useState } from "react";
+import { matches } from "./filter";
+import Menu from "./Menu";
+import type { Go } from "./pages";
 import { App, runningOp, type Port, type Run, type State, type VM } from "./service";
 
-export default function VMList({ state, run }: { state: State; run: Run }) {
+export default function VMList({ state, run, go }: { state: State; run: Run; go: Go }) {
+  const [filter, setFilter] = useState("");
   const vms = state.vms ?? [];
   if (!state.loaded) return <p className="empty">Loading VMs…</p>;
   if (vms.length === 0) {
     return (
       <div className="empty">
         <h2>No VMs yet</h2>
-        <p>
-          Create one with <code>vmup</code> or <code>vmup vm create</code> in a terminal and it will show up here.
+        <p>Create one in your Google Cloud project, with its ports tunnelled to this computer.</p>
+        <p className="choices">
+          <button className="primary" onClick={() => go({ at: "new-vm" })}>
+            New VM…
+          </button>
         </p>
       </div>
     );
   }
+  const shown = vms.filter((vm) =>
+    matches(filter, {
+      name: vm.name,
+      project: vm.project,
+      zone: vm.zone,
+      machine: vm.machineType,
+      status: statusText(vm),
+      disk: vm.disks?.map((d) => d.name).join(" "),
+    }),
+  );
   return (
-    <ul className="vms">
-      {vms.map((vm) => (
-        <Row key={vm.name} vm={vm} state={state} run={run} />
-      ))}
-    </ul>
+    <>
+      <div className="toolbar">
+        <input
+          type="search"
+          placeholder="Filter, such as status:running"
+          aria-label="Filter VMs"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <span className="spacer" />
+        <button className="primary" onClick={() => go({ at: "new-vm" })}>
+          New VM…
+        </button>
+      </div>
+      {shown.length === 0 && <p className="empty">No VM matches the filter.</p>}
+      <ul className="vms">
+        {shown.map((vm) => (
+          <Row key={vm.name} vm={vm} state={state} run={run} go={go} />
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -27,7 +61,7 @@ function statusText(vm: VM): string {
   return s === "terminated" ? "stopped" : s;
 }
 
-function Row({ vm, state, run }: { vm: VM; state: State; run: Run }) {
+function Row({ vm, state, run, go }: { vm: VM; state: State; run: Run; go: Go }) {
   const ports = vm.ports ?? [];
   const disks = vm.disks ?? [];
   return (
@@ -53,7 +87,7 @@ function Row({ vm, state, run }: { vm: VM; state: State; run: Run }) {
           </div>
         )}
       </div>
-      <Actions vm={vm} state={state} run={run} />
+      <Actions vm={vm} state={state} run={run} go={go} />
     </li>
   );
 }
@@ -74,7 +108,7 @@ function PortLink({ vm, port, run }: { vm: VM; port: Port; run: Run }) {
   );
 }
 
-function Actions({ vm, state, run }: { vm: VM; state: State; run: Run }) {
+function Actions({ vm, state, run, go }: { vm: VM; state: State; run: Run; go: Go }) {
   const op = runningOp(state, vm.name);
   if (op) {
     return (
@@ -103,6 +137,19 @@ function Actions({ vm, state, run }: { vm: VM; state: State; run: Run }) {
         </button>
       )}
       {vm.state === "running" && <button onClick={() => run(App.StopVM(vm.name))}>Stop…</button>}
+      <Menu
+        label="More"
+        name={vm.name}
+        items={[
+          { label: "Details", onClick: () => go({ at: "vm-info", vm: vm.name }) },
+          vm.state === "running" && { label: "Open Terminal (SSH)", onClick: () => run(App.OpenSSH(vm.name)) },
+          vm.state === "running" && { label: "Copy Files…", onClick: () => go({ at: "copy", vm: vm.name }) },
+          { label: "Edit…", onClick: () => go({ at: "edit-vm", vm: vm.name }) },
+          vm.state === "running" && { label: "Attach Disk…", onClick: () => go({ at: "attach", vm: vm.name }) },
+          (vm.disks ?? []).length > 0 && { label: "Detach Disk…", onClick: () => go({ at: "detach", vm: vm.name }) },
+          { label: "Destroy…", danger: true, onClick: () => run(App.DestroyVM(vm.name)) },
+        ]}
+      />
     </div>
   );
 }

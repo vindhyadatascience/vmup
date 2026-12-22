@@ -352,6 +352,14 @@ func (m *Manager) ReuseTransferTunnel(vmName string) string {
 	return port
 }
 
+// StopTransferTunnel closes the VM's transfer tunnel, whichever process opened it.
+func (m *Manager) StopTransferTunnel(vmName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refreshLocked()
+	m.stopTransferLocked(vmName, func(*os.Process) bool { return true })
+}
+
 // StopTransferTunnels closes every transfer tunnel except those another running
 // vmup opened, leaving service tunnels running. Service tunnels are meant to outlive the vmup process (that is what
 // recoverTunnels exists for); a transfer tunnel is tied to one task and would
@@ -360,19 +368,24 @@ func (m *Manager) StopTransferTunnels() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for vmName, tunnels := range m.processes {
-		for key, proc := range tunnels {
-			parts := strings.SplitN(key, ":", 2)
-			if len(parts) != 2 || parts[1] != TransferRemotePort || m.foreign[proc.Pid] {
-				continue
-			}
-			_ = killProcessTree(proc)
-			removePIDFile(pidFilePath(vmName, parts[0], parts[1]))
-			delete(tunnels, key)
+	for vmName := range m.processes {
+		m.stopTransferLocked(vmName, func(proc *os.Process) bool { return !m.foreign[proc.Pid] })
+	}
+}
+
+func (m *Manager) stopTransferLocked(vmName string, which func(*os.Process) bool) {
+	tunnels := m.processes[vmName]
+	for key, proc := range tunnels {
+		local, remote, _ := strings.Cut(key, ":")
+		if remote != TransferRemotePort || !which(proc) {
+			continue
 		}
-		if len(tunnels) == 0 {
-			delete(m.processes, vmName)
-		}
+		_ = killProcessTree(proc)
+		removePIDFile(pidFilePath(vmName, local, remote))
+		delete(tunnels, key)
+	}
+	if len(tunnels) == 0 {
+		delete(m.processes, vmName)
 	}
 }
 

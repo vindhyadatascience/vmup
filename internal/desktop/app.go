@@ -50,8 +50,10 @@ type Hooks struct {
 	Quit func()
 }
 
-// App is the service the user interface calls. Its methods return at once:
-// what they started shows up in the state and the log lines.
+// App is the service the user interface calls. Methods
+// that start an operation return its ID at once; how it goes shows up in the
+// state and the log lines. Those that take a context look something up first
+// and may take a few seconds.
 type App struct {
 	core    *core.Core // for reading, and as a template for each operation's Core
 	version string
@@ -60,6 +62,7 @@ type App struct {
 	// Replaced in tests.
 	loginCommand func(core.AuthKind) *exec.Cmd
 	importEnv    func(context.Context)
+	openTerminal func(*exec.Cmd) error
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -89,11 +92,12 @@ func New(c *core.Core, version string, hooks Hooks) *App {
 		hooks:        hooks,
 		loginCommand: core.LoginCommand,
 		importEnv:    importShellEnv,
+		openTerminal: openTerminal,
 		kick:         make(chan struct{}, 1),
 		dirty:        make(chan struct{}, 1),
 	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
-	a.state = State{Version: version, VMs: []VM{}}
+	a.state = State{Version: version, VMs: []VM{}, Disks: []DataDisk{}, Settings: readSettings()}
 	return a
 }
 
@@ -236,6 +240,7 @@ func (a *App) publishLoop() {
 func (a *App) snapshot() State {
 	st := a.state
 	st.VMs = slices.Clone(a.state.VMs)
+	st.Disks = slices.Clone(a.state.Disks)
 	st.Ops = make([]Op, 0, len(a.ops))
 	for _, o := range slices.Backward(a.ops) {
 		st.Ops = append(st.Ops, o.Op)
@@ -282,30 +287,46 @@ func (a *App) refresh() {
 		a.checkPreflight()
 	}
 
-	if failed := a.readVMs(); failed && ready {
+	if failed := a.readAll(); failed && ready {
 		a.checkPreflight() // the login may have expired
 	}
 }
 
-// readVMs brings the VMs up to date and reports whether any of them could not
-// be read. If an operation ends meanwhile the result may be out of date and is
-// dropped, since the operation reads them again.
-func (a *App) readVMs() (failed bool) {
+// readAll brings the VMs and disks up to date and reports whether any of them
+// could not be read. If an operation ends meanwhile the result may be out of
+// date and is dropped, since the operation reads them again.
+func (a *App) readAll() (failed bool) {
 	a.mu.Lock()
 	began := a.opsEnded
 	a.mu.Unlock()
+
+	var disks []core.Disk
+	var disksErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		disks, disksErr = a.core.ListDisks(a.ctx)
+	}()
 	vms, err := a.core.ListVMs(a.ctx)
-	if err != nil {
+	<-done
+	if err != nil || disksErr != nil {
 		return false // only if a.ctx is done
 	}
-	list := make([]VM, len(vms))
+
+	vmList := make([]VM, len(vms))
 	for i, vm := range vms {
-		list[i] = newVM(vm)
+		vmList[i] = newVM(vm)
 		failed = failed || vm.StatusErr != nil
+	}
+	diskList := make([]DataDisk, len(disks))
+	for i, d := range disks {
+		diskList[i] = newDataDisk(d)
+		failed = failed || d.StatusErr != nil
 	}
 	a.change(func() {
 		if a.opsEnded == began {
-			a.state.VMs = list
+			a.state.VMs, a.state.Disks = vmList, diskList
+			a.state.Settings = readSettings()
 			a.state.Loaded = true
 			a.readAt = time.Now()
 		}

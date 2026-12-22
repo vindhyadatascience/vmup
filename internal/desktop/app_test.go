@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 	"errors"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +31,10 @@ type fakeGCloud struct {
 	readErr error
 	stopErr error
 	ssh     func(ctx context.Context) error
+	disks   map[string]gcloud.DiskInfo
+	calls   []string // that change something
+	copy    func(ctx context.Context, out io.Writer) error
+	imgErr  error // from Images
 }
 
 func (g *fakeGCloud) Installed() bool { return true }
@@ -78,12 +84,42 @@ func (g *fakeGCloud) Instances(context.Context, string) (map[string]gcloud.Insta
 	return out, nil
 }
 func (g *fakeGCloud) Disks(context.Context, string) (map[string]gcloud.DiskInfo, error) {
-	return nil, nil
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return maps.Clone(g.disks), nil
 }
 
-type fakeTerraform struct{ core.Terraform }
+type fakeTerraform struct {
+	core.Terraform
+	mu   sync.Mutex
+	runs []string
+	err  error // from Apply
+}
 
-func (fakeTerraform) InstalledPath() string { return "" }
+func (*fakeTerraform) InstalledPath() string                           { return "" }
+func (*fakeTerraform) EnsureInstalled(context.Context) (string, error) { return "terraform", nil }
+func (tf *fakeTerraform) Open(dir, _ string, _ io.Writer) (core.Workspace, error) {
+	return &fakeWorkspace{tf, filepath.Base(dir)}, nil
+}
+
+type fakeWorkspace struct {
+	tf   *fakeTerraform
+	name string
+}
+
+func (w *fakeWorkspace) run(what string) error {
+	w.tf.mu.Lock()
+	defer w.tf.mu.Unlock()
+	w.tf.runs = append(w.tf.runs, what+" "+w.name)
+	if what == "apply" {
+		return w.tf.err
+	}
+	return nil
+}
+func (w *fakeWorkspace) Init(context.Context) error                   { return nil }
+func (w *fakeWorkspace) Apply(context.Context) error                  { return w.run("apply") }
+func (w *fakeWorkspace) Destroy(context.Context) error                { return w.run("destroy") }
+func (w *fakeWorkspace) Import(context.Context, string, string) error { return w.run("import") }
 
 type fakeTunnels struct {
 	core.TunnelManager
@@ -127,6 +163,7 @@ type env struct {
 	*App
 	t      *testing.T
 	g      *fakeGCloud
+	tf     *fakeTerraform
 	tun    *fakeTunnels
 	states chan State
 	opened chan string
@@ -145,6 +182,8 @@ func setup(t *testing.T) *env {
 	for _, name := range []string{"a", "b"} {
 		err := config.WriteTFVars(filepath.Join(config.ProjectDir(name), "terraform.tfvars"), config.Config{
 			VMName: name, ProjectID: "proj", Zone: "us-central1-a", MachineType: "e2-small", PortMapping: "8787:8787,8888:80",
+			Username: "u", UserDomain: "example.com", Password: "secret", Timestamp: "t", Region: "us-central1",
+			Image: "debian", ImageProject: "images", BootDiskSize: "20",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -153,13 +192,14 @@ func setup(t *testing.T) *env {
 	e := &env{
 		t:      t,
 		g:      &fakeGCloud{status: map[string]string{"a": "RUNNING", "b": "TERMINATED"}},
+		tf:     &fakeTerraform{},
 		tun:    &fakeTunnels{up: map[string]map[string]int{}},
 		states: make(chan State, 1000),
 		opened: make(chan string, 10),
 		quit:   make(chan bool, 1),
 		lines:  map[int][]string{},
 	}
-	e.App = New(&core.Core{GCloud: e.g, Terraform: fakeTerraform{}, Tunnels: e.tun, FrontEnd: "app"}, "test", Hooks{
+	e.App = New(&core.Core{GCloud: e.g, Terraform: e.tf, Tunnels: e.tun, FrontEnd: "app"}, "test", Hooks{
 		Emit: func(name string, data any) {
 			if name != EventLines {
 				return

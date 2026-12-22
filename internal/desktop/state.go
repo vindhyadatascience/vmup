@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"cmp"
+
 	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/core"
 )
@@ -12,7 +14,9 @@ type State struct {
 	Version   string     `json:"version"`
 	Preflight *Preflight `json:"preflight"` // null until checked
 	VMs       []VM       `json:"vms"`
-	// Loaded is false until the VMs have been read once.
+	Disks     []DataDisk `json:"disks"`
+	Settings  Settings   `json:"settings"`
+	// Loaded is false until the VMs and disks have been read once.
 	Loaded     bool `json:"loaded"`
 	Refreshing bool `json:"refreshing"`
 	// Ops are the running and recent operations, newest first.
@@ -47,6 +51,9 @@ type VM struct {
 	Project     string  `json:"project"`
 	Zone        string  `json:"zone"`
 	MachineType string  `json:"machineType"`
+	Image       string  `json:"image"`
+	BootDiskGB  string  `json:"bootDiskGB"`
+	Username    string  `json:"username"`
 	Disks       []Disk  `json:"disks"`
 	Ports       []Port  `json:"ports"`
 
@@ -68,6 +75,38 @@ type Port struct {
 	URL    string `json:"url,omitempty"` // where a browser finds the service, if up
 }
 
+// DataDisk is a data disk vmup manages, attached or not.
+type DataDisk struct {
+	Name        string   `json:"name"`
+	Project     string   `json:"project"`
+	Zone        string   `json:"zone"`
+	Type        string   `json:"type"`
+	SizeGB      string   `json:"sizeGB"`
+	Status      string   `json:"status"` // as Compute Engine calls it
+	StatusError string   `json:"statusError,omitempty"`
+	Users       []string `json:"users"`     // the VMs it is attached to
+	ReadOnly    bool     `json:"readOnly"`  // attached so that several VMs can use it
+	Formatted   bool     `json:"formatted"` // vmup has put a filesystem on it
+}
+
+func newDataDisk(d core.Disk) DataDisk {
+	out := DataDisk{
+		Name:      d.Config.Name,
+		Project:   d.Config.ProjectID,
+		Zone:      d.Config.Zone,
+		Type:      cmp.Or(d.DiskType, d.Config.DiskType),
+		SizeGB:    cmp.Or(d.SizeGB, d.Config.SizeGB),
+		Status:    d.Status,
+		Users:     append([]string{}, d.Users...),
+		ReadOnly:  d.Mode == "ro",
+		Formatted: d.Config.Formatted == "true",
+	}
+	if d.StatusErr != nil {
+		out.StatusError = d.StatusErr.Error()
+	}
+	return out
+}
+
 func newVM(vm core.VM) VM {
 	cfg := vm.Config
 	out := VM{
@@ -77,6 +116,9 @@ func newVM(vm core.VM) VM {
 		Project:     cfg.ProjectID,
 		Zone:        cfg.Zone,
 		MachineType: cfg.MachineType,
+		Image:       cfg.Image,
+		BootDiskGB:  cfg.BootDiskSize,
+		Username:    cfg.Username,
 		Disks:       []Disk{},
 		configured:  cfg.PortMappings(),
 	}

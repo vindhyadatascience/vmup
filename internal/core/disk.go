@@ -208,7 +208,7 @@ func (c *Core) checkGone(ctx context.Context, saved config.DiskConfig) error {
 }
 
 func checkNewDisk(cfg config.DiskConfig) (sizeGB int, err error) {
-	if err := checkDiskPlace(cfg); err != nil {
+	if err := CheckDiskPlace(cfg); err != nil {
 		return 0, err
 	}
 	if cfg.DiskType == "" || strings.ContainsAny(cfg.DiskType, "\"\r\n") {
@@ -221,8 +221,9 @@ func checkNewDisk(cfg config.DiskConfig) (sizeGB int, err error) {
 	return sizeGB, nil
 }
 
-// checkDiskPlace checks what identifies a disk.
-func checkDiskPlace(cfg config.DiskConfig) error {
+// CheckDiskPlace returns *InvalidConfigError unless cfg has what identifies a
+// disk: a name, a project and a zone.
+func CheckDiskPlace(cfg config.DiskConfig) error {
 	if !instanceName.MatchString(cfg.Name) {
 		return &InvalidConfigError{Field: "disk name",
 			Reason: "use at most 63 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen"}
@@ -272,7 +273,7 @@ func (c *Core) CreateDisk(ctx context.Context, cfg config.DiskConfig) error {
 // Cloud. It returns the resulting configuration.
 func (c *Core) ImportDisk(ctx context.Context, cfg config.DiskConfig) (config.DiskConfig, error) {
 	name := cfg.Name
-	if err := checkDiskPlace(cfg); err != nil {
+	if err := CheckDiskPlace(cfg); err != nil {
 		return cfg, err
 	}
 	unlock, err := c.lockDisk(name, "import disk")
@@ -533,7 +534,9 @@ var (
 	ownerPattern      = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 )
 
-func (o *AttachOptions) normalize() error {
+// Normalize fills in the defaults, or returns *InvalidConfigError if the options
+// cannot be used. AttachDisk calls it itself.
+func (o *AttachOptions) Normalize() error {
 	if o.Mode == "" {
 		o.Mode = "rw"
 	}
@@ -583,7 +586,7 @@ func (c *Core) AttachDisk(ctx context.Context, opts AttachOptions) (AttachResult
 	if err != nil {
 		return res, err
 	}
-	if err := opts.normalize(); err != nil {
+	if err := opts.Normalize(); err != nil {
 		return res, err
 	}
 	if disk.ProjectID != vm.ProjectID || disk.Zone != vm.Zone {
