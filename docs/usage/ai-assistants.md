@@ -77,6 +77,9 @@ see your shell's `PATH`, so the Claude Desktop configuration includes a copy of 
 installed or moved `gcloud` since, run `vmup mcp install claude-desktop --write` again from
 a terminal where `gcloud` works.
 
+**Gemini CLI shows vmup as disconnected**: it starts servers like vmup only in folders you
+trust. Run `gemini trust` in the folder you are working in.
+
 **The assistant gave up waiting**: creating a VM takes several minutes, and some assistants
 stop waiting sooner. vmup finishes Terraform runs regardless. Ask for the status a little
 later instead of repeating the request.

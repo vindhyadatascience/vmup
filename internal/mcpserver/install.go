@@ -29,7 +29,13 @@ type Client struct {
 // takes minutes, and some give up after one by default.
 const toolTimeout = 1800 // seconds
 
-// Clients are the assistants vmup knows how to set up.
+// Clients are the assistants vmup knows how to set up. Their formats are
+// documented at:
+//
+//   - Claude Desktop: https://modelcontextprotocol.io/docs/develop/connect-local-servers
+//   - Claude Code: https://code.claude.com/docs/en/mcp
+//   - Codex CLI: https://developers.openai.com/codex/mcp
+//   - Gemini CLI: https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
 var Clients = []Client{
 	{ID: "claude-desktop", Name: "Claude Desktop",
 		snippet: func(exe string) string { return jsonSnippet(desktopEntry(exe)) },
@@ -89,8 +95,16 @@ func desktopEntry(exe string) serverEntry {
 	return e
 }
 
+// geminiEntry includes the path of the user's Google credentials file, if they
+// have set one: Gemini CLI removes variables with such names from a server's
+// environment, and from what a "$NAME" in the configuration can refer to.
 func geminiEntry(exe string) serverEntry {
-	return serverEntry{Command: exe, Args: []string{"mcp"}, Timeout: toolTimeout * 1000}
+	e := serverEntry{Command: exe, Args: []string{"mcp"}, Timeout: toolTimeout * 1000}
+	const name = "GOOGLE_APPLICATION_CREDENTIALS"
+	if file := os.Getenv(name); file != "" {
+		e.Env = map[string]string{name: file}
+	}
+	return e
 }
 
 func desktopPath() (string, error) {
@@ -99,6 +113,9 @@ func desktopPath() (string, error) {
 }
 
 func geminiPath() (string, error) {
+	if dir := os.Getenv("GEMINI_CLI_HOME"); dir != "" { // in place of the home directory
+		return filepath.Join(dir, ".gemini", "settings.json"), nil
+	}
 	home, err := os.UserHomeDir()
 	return filepath.Join(home, ".gemini", "settings.json"), err
 }
@@ -205,9 +222,18 @@ func replaceFile(path string, data []byte) (string, error) {
 	return msg, os.Rename(tmp.Name(), path)
 }
 
+// codexEnv are the variables gcloud, terraform and ssh may need. Codex passes a
+// server only a few basic ones, like PATH and HOME, and those listed in its
+// env_vars; it skips the ones that are not set.
+var codexEnv = []string{
+	"CLOUDSDK_CONFIG", "CLOUDSDK_ACTIVE_CONFIG_NAME", "CLOUDSDK_CORE_PROJECT", "CLOUDSDK_PYTHON",
+	"GOOGLE_APPLICATION_CREDENTIALS", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSH_AUTH_SOCK",
+}
+
 func codexSnippet(exe string) string {
 	// A TOML basic string takes the escapes strconv.Quote makes of a path.
-	return fmt.Sprintf("[mcp_servers.vmup]\ncommand = %s\nargs = [\"mcp\"]\ntool_timeout_sec = %d", strconv.Quote(exe), toolTimeout)
+	return fmt.Sprintf("[mcp_servers.vmup]\ncommand = %s\nargs = [\"mcp\"]\nenv_vars = [\"%s\"]\ntool_timeout_sec = %d",
+		strconv.Quote(exe), strings.Join(codexEnv, `", "`), toolTimeout)
 }
 
 // codexHasServer matches an existing vmup server, or servers written in a way
