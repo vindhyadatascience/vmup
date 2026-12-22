@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
@@ -41,6 +42,9 @@ func (c *Core) SetDataDir(ctx context.Context, dir string, move bool) error {
 	old := config.CanonicalPath(config.DataDir())
 	if dir == old {
 		return nil
+	}
+	if c.DataRoot != "" && !strings.HasPrefix(dir, config.CanonicalPath(c.DataRoot)+string(filepath.Separator)) {
+		return &InvalidConfigError{Field: "data directory", Reason: "with these test data it has to be inside " + c.DataRoot}
 	}
 	check := config.CheckDataDir
 	if move {

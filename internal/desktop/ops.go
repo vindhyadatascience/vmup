@@ -151,6 +151,7 @@ func (a *App) start(on target, title string, fn runFunc) (int, error) {
 		Terraform:  a.core.Terraform,
 		Tunnels:    a.core.Tunnels,
 		FrontEnd:   a.core.FrontEnd,
+		DataRoot:   a.core.DataRoot,
 		SSHTimeout: a.core.SSHTimeout,
 		Events:     func(e core.Event) { a.logEvent(o, e) },
 		Confirm:    func(q core.Question) bool { return a.ask(ctx, questionFor(q)) },

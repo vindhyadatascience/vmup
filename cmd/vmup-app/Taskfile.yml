@@ -7,6 +7,7 @@ version: '3'
 #   wails3 task build      bin/vmup-app, for this system
 #   wails3 task package    macOS: bin/vmup.app, signed ad hoc
 #   wails3 task run        build and start it
+#   wails3 task serve      serve it to a browser, for testing: see TESTING.md
 #   wails3 task bindings   update frontend/bindings after changing internal/desktop
 #   wails3 task icons      update the icons after changing build/appicon.svg
 #
@@ -83,6 +84,17 @@ tasks:
     internal: true
     cmds:
       - '"{{.BINARY}}"'
+
+  serve:
+    summary: Serves the app to a browser, for testing (PORT, default 8791; VMUP_FAKE_CLOUD=1 for a pretend cloud)
+    deps: [frontend]
+    env:
+      WAILS_SERVER_PORT: '{{.PORT | default .WAILS_SERVER_PORT | default 8791}}'
+      VMUP_FAKE_CLOUD: '{{.VMUP_FAKE_CLOUD}}'
+    cmds:
+      - go build -tags server -ldflags "-X main.version={{.VERSION}}" -o "{{.BIN_DIR}}/{{.APP_NAME}}-server{{exeExt}}" .
+      - echo "Serving on http://localhost:$WAILS_SERVER_PORT (stop with Ctrl-C)"
+      - '"{{.BIN_DIR}}/{{.APP_NAME}}-server{{exeExt}}"'
 
   bundle:
     internal: true

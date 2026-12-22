@@ -171,6 +171,12 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
+// Only the test build runs in a browser, whose page comes from a web server. It
+// has no native clipboard or dialogs.
+const inBrowser = /^https?:$/.test(location.protocol) && !location.hostname.startsWith("wails");
+
+const copy = (text: string) => (inBrowser ? navigator.clipboard.writeText(text) : Clipboard.SetText(text));
+
 export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -179,7 +185,7 @@ export function CopyButton({ text }: { text: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <button type="button" onClick={() => Clipboard.SetText(text).then(() => setCopied(true), console.error)}>
+    <button type="button" onClick={() => copy(text).then(() => setCopied(true), console.error)}>
       {copied ? "Copied" : "Copy"}
     </button>
   );
@@ -187,6 +193,7 @@ export function CopyButton({ text }: { text: string }) {
 
 /** Buttons that let the user pick a path. One dialog cannot offer both files and folders on every system. */
 export function PathButtons({ files, onPick }: { files: boolean; onPick: (path: string) => void }) {
+  if (inBrowser) return null; // the path can still be typed
   const pick = (folder: boolean) =>
     void Dialogs.OpenFile({
       CanChooseFiles: !folder,

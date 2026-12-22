@@ -107,6 +107,8 @@ wails3 task package    # macOS: bin/vmup.app, to copy to /Applications
 
 Closing the window leaves the app in the menu bar; quit it from there. After changing `internal/desktop`, run `wails3 task bindings` and commit the result.
 
+To try the app or test it in a browser, with a pretend Google Cloud if you like, see [TESTING.md](TESTING.md).
+
 On Linux, plain `go build ./...` leaves the app's user interface out, so that it works without GTK. The tasks above add the build tag `desktop`, which includes it.
 
 ## Use it from Claude and other AI assistants

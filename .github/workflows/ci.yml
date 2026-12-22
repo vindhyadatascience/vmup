@@ -25,8 +25,12 @@ jobs:
           GOOS=windows GOARCH=amd64 go build -o /dev/null .
 
       - name: Vet
-        run: go vet ./...
+        run: |
+          go vet ./...
+          go vet -tags server ./cmd/vmup-app
 
+      # Includes a smoke test of the desktop app served to a browser, over a
+      # pretend cloud (see TESTING.md).
       - name: Test
         run: go test ./...
 
