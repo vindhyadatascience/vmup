@@ -1,6 +1,6 @@
 // Package core is vmup without a user interface: it checks prerequisites,
 // lists VMs, creates, updates, starts, stops and destroys them, and manages
-// their tunnels. Every front end drives this package; none of it prints.
+// their tunnels, data disks and file transfers. Every front end drives this package; none of it prints.
 //
 // Operations are methods on Core that take a context and return a typed result
 // and an error. Errors callers may want to act on (*AuthError, *BusyError,
@@ -12,7 +12,7 @@
 // no, so an unattended caller cannot create or destroy anything by accident.
 //
 // Several vmup processes may run at once. Terraform operations hold a per-VM
-// lock across processes and fail at once with *BusyError if it is taken, and
+// or per-disk lock across processes and fail at once with *BusyError if it is taken, and
 // tunnels are found through PID files in the data directory, so each process
 // sees the tunnels the others started.
 package core
@@ -44,6 +44,27 @@ type GCloud interface {
 	// Instances and Disks return everything in a project, by name.
 	Instances(ctx context.Context, projectID string) (map[string]gcloud.InstanceInfo, error)
 	Disks(ctx context.Context, projectID string) (map[string]gcloud.DiskInfo, error)
+
+	// Disk returns one disk, or an error wrapping gcloud.ErrDiskNotFound.
+	Disk(ctx context.Context, cfg config.DiskConfig) (gcloud.DiskInfo, error)
+	// AttachDisk attaches a disk to a VM in mode "rw" or "ro".
+	AttachDisk(ctx context.Context, vm config.Config, disk, mode string) error
+	DetachDisk(ctx context.Context, vm config.Config, disk string) error
+
+	// These run on the VM, over SSH.
+	FindDiskDevice(ctx context.Context, vm config.Config, disk string, onRetry func(attempt int)) (string, error)
+	HasFilesystem(ctx context.Context, vm config.Config, device string) (bool, error)
+	FormatDisk(ctx context.Context, vm config.Config, device, fsType string) error
+	MountDisk(ctx context.Context, vm config.Config, device, mountPoint, mode string) error
+	UnmountDisk(ctx context.Context, vm config.Config, device string) error
+	ConfigureFstab(ctx context.Context, vm config.Config, device, mountPoint, fsType, mode string) error
+	SetMountOwnership(ctx context.Context, vm config.Config, mountPoint, owner string) error
+
+	// Copy runs one scp transfer, sending its output to out.
+	Copy(ctx context.Context, vm config.Config, spec TransferSpec, out io.Writer) error
+
+	// What there is to choose from when creating a VM.
+	Catalog
 
 	// HourlyRate estimates a machine type's price in USD, or 0 if unknown.
 	HourlyRate(ctx context.Context, cfg config.Config) float64
@@ -138,10 +159,10 @@ func (c *Core) confirm(q Question) error {
 	if c.Confirm != nil && c.Confirm(q) {
 		return nil
 	}
-	return &DeclinedError{Action: q.Action, VM: q.VM}
+	return &DeclinedError{Action: q.Action, VM: q.VM, Disk: q.Disk}
 }
 
-type realGCloud struct{}
+type realGCloud struct{ realCatalog }
 
 func (realGCloud) Installed() bool                  { return gcloud.IsInstalled() }
 func (realGCloud) HasAuth(ctx context.Context) bool { return gcloud.HasAuth(ctx) }
@@ -169,6 +190,52 @@ func (realGCloud) Instances(ctx context.Context, projectID string) (map[string]g
 
 func (realGCloud) Disks(ctx context.Context, projectID string) (map[string]gcloud.DiskInfo, error) {
 	return gcloud.FetchDisksByProject(ctx, projectID)
+}
+
+func (realGCloud) Disk(ctx context.Context, cfg config.DiskConfig) (gcloud.DiskInfo, error) {
+	return gcloud.FetchDisk(ctx, cfg)
+}
+
+func (realGCloud) AttachDisk(ctx context.Context, vm config.Config, disk, mode string) error {
+	return gcloud.AttachDisk(ctx, vm, disk, mode)
+}
+
+func (realGCloud) DetachDisk(ctx context.Context, vm config.Config, disk string) error {
+	return gcloud.DetachDisk(ctx, vm, disk)
+}
+
+func (realGCloud) FindDiskDevice(ctx context.Context, vm config.Config, disk string, onRetry func(int)) (string, error) {
+	return gcloud.FindDiskDevice(ctx, vm, disk, onRetry)
+}
+
+func (realGCloud) HasFilesystem(ctx context.Context, vm config.Config, device string) (bool, error) {
+	return gcloud.HasFilesystem(ctx, vm, device)
+}
+
+func (realGCloud) FormatDisk(ctx context.Context, vm config.Config, device, fsType string) error {
+	return gcloud.FormatDisk(ctx, vm, device, fsType)
+}
+
+func (realGCloud) MountDisk(ctx context.Context, vm config.Config, device, mountPoint, mode string) error {
+	return gcloud.MountDisk(ctx, vm, device, mountPoint, mode)
+}
+
+func (realGCloud) UnmountDisk(ctx context.Context, vm config.Config, device string) error {
+	return gcloud.UnmountDisk(ctx, vm, device)
+}
+
+func (realGCloud) ConfigureFstab(ctx context.Context, vm config.Config, device, mountPoint, fsType, mode string) error {
+	return gcloud.ConfigureFstab(ctx, vm, device, mountPoint, fsType, mode)
+}
+
+func (realGCloud) SetMountOwnership(ctx context.Context, vm config.Config, mountPoint, owner string) error {
+	return gcloud.SetMountOwnership(ctx, vm, mountPoint, owner)
+}
+
+func (realGCloud) Copy(ctx context.Context, vm config.Config, spec TransferSpec, out io.Writer) error {
+	cmd := gcloud.SCPCommand(ctx, vm, spec)
+	cmd.Stdout, cmd.Stderr = out, out
+	return cmd.Run()
 }
 
 func (realGCloud) HourlyRate(_ context.Context, cfg config.Config) float64 {

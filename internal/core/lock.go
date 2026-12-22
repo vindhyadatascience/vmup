@@ -22,6 +22,11 @@ func (c *Core) lockVM(name, action string) (func(), error) {
 	return c.lock("vm-"+name, "VM "+name, action)
 }
 
+// lockDisk is lockVM for a data disk.
+func (c *Core) lockDisk(name, action string) (func(), error) {
+	return c.lock("disk-"+name, "disk "+name, action)
+}
+
 // lock is an advisory lock on DataDir/locks/<key>.lock. The operating system
 // drops it when the process ends, however it ends, so a crash never leaves a
 // stale one. The file itself stays: removing it would let two processes lock

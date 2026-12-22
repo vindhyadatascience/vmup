@@ -592,9 +592,9 @@ func statusColorStyle(status string, base lipgloss.Style) lipgloss.Style {
 func (m vmListModel) statusText(vm vmEntry) string {
 	s := vm.status
 	if m.core != nil && vm.status == "RUNNING" {
-		pids := m.core.Tunnels.ActivePIDsForVM(vm.cfg.VMName)
-		count := len(pids)
-		if port, _ := transferTunnelEntry(pids); port != "" {
+		tunnels := m.core.VMTunnels(vm.cfg.VMName)
+		count := len(tunnels)
+		if port, _ := transferTunnelEntry(tunnels); port != "" {
 			// Surface transfer tunnels distinctly — they are task-scoped and
 			// meant to be closed, unlike long-lived service tunnels.
 			s = fmt.Sprintf("%s (%d tunnels, transfer :%s)", vm.status, count, port)
@@ -813,14 +813,13 @@ func (m vmListModel) viewTable() string {
 		}
 
 		if m.core != nil {
-			pids := m.core.Tunnels.ActivePIDsForVM(vm.cfg.VMName)
+			tunnels := m.core.VMTunnels(vm.cfg.VMName)
 			for _, pp := range vm.cfg.PortMappings() {
-				key := fmt.Sprintf("%s:%s", pp.Local, pp.Remote)
-				if pid, ok := pids[key]; ok {
+				if pid := tunnelPID(tunnels, pp); pid != 0 {
 					b.WriteString(infoStyle.Render(fmt.Sprintf("  Tunnel active: http://localhost:%s (PID %d)", pp.Local, pid)) + "\n")
 				}
 			}
-			if port, pid := transferTunnelEntry(pids); port != "" {
+			if port, pid := transferTunnelEntry(tunnels); port != "" {
 				b.WriteString(infoStyle.Render(fmt.Sprintf("  Transfer tunnel: localhost:%s \u2192 %s:22 (PID %d)", port, vm.cfg.VMName, pid)) + "\n")
 			}
 		}
@@ -890,15 +889,14 @@ func (m vmListModel) viewCards() string {
 
 		// Active tunnels
 		if m.core != nil {
-			pids := m.core.Tunnels.ActivePIDsForVM(vm.cfg.VMName)
+			tunnels := m.core.VMTunnels(vm.cfg.VMName)
 			for _, pp := range vm.cfg.PortMappings() {
-				key := fmt.Sprintf("%s:%s", pp.Local, pp.Remote)
-				if _, ok := pids[key]; ok {
+				if tunnelPID(tunnels, pp) != 0 {
 					b.WriteString(indent + cardLabel.Render("Tunnel:") +
 						infoStyle.Render(fmt.Sprintf("http://localhost:%s", pp.Local)) + "\n")
 				}
 			}
-			if port, _ := transferTunnelEntry(pids); port != "" {
+			if port, _ := transferTunnelEntry(tunnels); port != "" {
 				b.WriteString(indent + cardLabel.Render("Transfer:") +
 					infoStyle.Render(fmt.Sprintf("localhost:%s \u2192 :22", port)) + "\n")
 			}

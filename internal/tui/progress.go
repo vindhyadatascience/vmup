@@ -8,8 +8,6 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 type logLineMsg string
@@ -195,16 +193,4 @@ func (m progressModel) View() string {
 	}
 
 	return b.String()
-}
-
-// newLogWriter returns a writer that shows each line written to it in the
-// progress log.
-func newLogWriter(p *tea.Program) *core.LineWriter {
-	return core.NewLineWriter(func(line string, replace bool) {
-		if replace {
-			p.Send(logReplaceLineMsg(line))
-		} else {
-			p.Send(logLineMsg(line))
-		}
-	})
 }
