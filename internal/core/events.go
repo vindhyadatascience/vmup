@@ -81,12 +81,15 @@ const (
 	ActionResizeDisk Action = "resize disk"
 	ActionDeleteDisk Action = "delete disk"
 	ActionFormatDisk Action = "format disk"
+
+	ActionSwitchData Action = "switch data directory"
+	ActionMoveData   Action = "move data directory"
 )
 
 // Question is put to Core.Confirm.
 type Question struct {
 	Action   Action
-	VM       string    // empty for ActionStopAll and most disk actions
+	VM       string    // empty for ActionStopAll, the data directory and most disk actions
 	Disk     string    // for the disk actions
 	Plan     *VMPlan   // what will change, for ActionCreate and ActionUpdate
 	DiskPlan *DiskPlan // what will change, for ActionCreateDisk and ActionResizeDisk

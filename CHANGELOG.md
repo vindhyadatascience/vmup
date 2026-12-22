@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Commands for scripts: `vmup status`, `vm`, `tunnel`, `disk`, `transfer`,
+  `settings` and `doctor`. All take `--json` and `--help` and have stable exit
+  codes. The ones that cost money or destroy something ask for confirmation, or
+  need `--yes` when not run on a terminal. Plain `vmup` still opens the
+  interactive interface; an unknown argument is now an error instead of opening
+  it too.
 - `vmup mcp` lets Claude and other AI assistants drive vmup over the Model
   Context Protocol: list, create, start, stop and destroy VMs, open tunnels,
   manage data disks and copy files. Whatever costs money or destroys something

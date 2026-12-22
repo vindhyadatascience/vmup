@@ -66,6 +66,22 @@ The TUI presents a menu with the following options:
 
 - **Destroy VM** - Tear down all resources with `terraform destroy` and clean up the project directory.
 
+### Command line
+
+For scripts and one-off tasks, vmup also has commands:
+
+```bash
+vmup status                                    # VMs, tunnels and data disks
+vmup vm create analysis --image debian-12      # also: vm list, status, start, stop, destroy
+vmup tunnel start analysis                     # also: tunnel list, stop
+vmup disk attach reference-data analysis       # also: disk list, create, import, resize, detach, delete
+vmup transfer up analysis ./data '~/data'      # also: transfer down
+vmup settings get                              # also: settings set
+vmup doctor                                    # check prerequisites
+```
+
+Every command takes `--json` and `--help`. Commands that cost money or destroy something ask first, and need `--yes` when there is no terminal to ask on. Exit codes: 0 success, 1 error, 2 invalid command line, 3 not confirmed, 4 busy. See the [command line reference](docs/reference/cli.md).
+
 ## Use it from Claude and other AI assistants
 
 `vmup mcp` is an MCP server, so an assistant on your own subscription can manage your VMs. Set one up with:

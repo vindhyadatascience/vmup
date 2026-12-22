@@ -94,6 +94,7 @@ nav:
       - Settings: usage/settings.md
       - AI Assistants: usage/ai-assistants.md
   - Reference:
+      - Command Line: reference/cli.md
       - Configuration & Defaults: reference/configuration.md
       - Infrastructure Created: reference/infrastructure.md
       - Troubleshooting & FAQ: reference/troubleshooting.md
