@@ -132,3 +132,13 @@ func TransferCommands(cfg config.Config, localPort string) []string {
 		fmt.Sprintf("sftp -P %s %s %s@localhost", localPort, sshOpts, user),
 	}
 }
+
+// TunnelSSHCommand opens a shell on the VM through a transfer tunnel, with the
+// options TransferCommands explains.
+func TunnelSSHCommand(cfg config.Config, localPort string) *exec.Cmd {
+	target := "localhost"
+	if cfg.Username != "" {
+		target = cfg.Username + "@" + target
+	}
+	return exec.Command("ssh", "-p", localPort, "-i", gcloudKeyPath(), "-o", "HostKeyAlias="+cfg.VMName, target)
+}

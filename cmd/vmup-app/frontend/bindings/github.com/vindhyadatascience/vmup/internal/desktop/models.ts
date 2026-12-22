@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as core$0 from "../core/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as terminal$0 from "../terminal/models.js";
 
 /**
  * Attachment says how AttachDisk is to attach a disk to a VM.
@@ -426,6 +429,21 @@ export interface Settings {
      * whose images are offered first; may be empty
      */
     "imageProject": string;
+
+    /**
+     * the ID of the preferred terminal, or empty for the automatic choice
+     */
+    "terminal": string;
+
+    /**
+     * Terminals are the installed ones, in the order to offer them.
+     */
+    "terminals": terminal$0.Terminal[] | null;
+
+    /**
+     * AutomaticTerminal is the name of the automatic choice.
+     */
+    "automaticTerminal": string;
 }
 
 /**

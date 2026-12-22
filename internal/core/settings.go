@@ -15,11 +15,15 @@ type Settings struct {
 	// ImageProject is the project whose images are offered first for a new VM,
 	// or "" for the public images only.
 	ImageProject string
+	// Terminal is the ID of the preferred terminal program, or "" for the
+	// automatic choice. It may have been uninstalled since it was set.
+	Terminal string
 }
 
 // GetSettings returns the settings in force.
 func GetSettings() Settings {
-	return Settings{DataDir: config.DataDir(), ImageProject: config.LoadSettings().EffectiveImageProject()}
+	s := config.LoadSettings()
+	return Settings{DataDir: config.DataDir(), ImageProject: s.EffectiveImageProject(), Terminal: s.Terminal}
 }
 
 // SetImageProject sets Settings.ImageProject.

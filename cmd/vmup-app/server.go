@@ -87,8 +87,11 @@ func fakeHooks(hooks *desktop.Hooks, cloud *fakecloud.Cloud) error {
 		log.Print("would open in the browser: ", url)
 		return nil
 	}
-	hooks.OpenTerminal = func(cmd *exec.Cmd) error {
-		log.Print("would run in a terminal: ", strings.Join(cmd.Args, " "))
+	hooks.OpenTerminal = func(id string, cmd *exec.Cmd) error {
+		if id == "" {
+			id = "the preferred terminal"
+		}
+		log.Printf("would run in %s: %s", id, strings.Join(cmd.Args, " "))
 		return nil
 	}
 	hooks.LoginCommand = func(kind core.AuthKind) *exec.Cmd {

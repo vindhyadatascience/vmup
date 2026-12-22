@@ -43,7 +43,9 @@ keep running and costing money.`, setup: settingsSet},
 
 const settingsHelp = `Settings:
   data-dir       where the state of VMs and disks is kept; empty for ~/.vmup
-  image-project  project whose images come first for a new VM; empty for none`
+  image-project  project whose images come first for a new VM; empty for none
+  terminal       program that opens windows for SSH: one that is installed, such as
+                 ghostty, or "automatic" for Ghostty or else the system's own`
 
 type statusJSON struct {
 	VMs   []vmJSON   `json:"vms"`
@@ -179,25 +181,32 @@ func transfer(dir core.Direction) func(*app, *flag.FlagSet) runFunc {
 type settingsJSON struct {
 	DataDir      *string `json:"data_dir,omitempty"`
 	ImageProject *string `json:"image_project,omitempty"`
+	Terminal     *string `json:"terminal,omitempty"`
 }
 
 const (
 	keyDataDir      = "data-dir"
 	keyImageProject = "image-project"
+	keyTerminal     = "terminal"
 )
 
 // readSettings returns one setting, or all of them if key is empty.
 func readSettings(key string) (result, error) {
 	s := core.GetSettings()
+	if s.Terminal == "" {
+		s.Terminal = core.AutomaticTerminal
+	}
 	switch key {
 	case "":
-		return result{settingsJSON{&s.DataDir, &s.ImageProject}, func(w io.Writer) {
-			table(w, []string{keyDataDir, s.DataDir}, []string{keyImageProject, s.ImageProject})
+		return result{settingsJSON{&s.DataDir, &s.ImageProject, &s.Terminal}, func(w io.Writer) {
+			table(w, []string{keyDataDir, s.DataDir}, []string{keyImageProject, s.ImageProject}, []string{keyTerminal, s.Terminal})
 		}}, nil
 	case keyDataDir:
 		return result{settingsJSON{DataDir: &s.DataDir}, say("%s", s.DataDir)}, nil
 	case keyImageProject:
 		return result{settingsJSON{ImageProject: &s.ImageProject}, say("%s", s.ImageProject)}, nil
+	case keyTerminal:
+		return result{settingsJSON{Terminal: &s.Terminal}, say("%s", s.Terminal)}, nil
 	}
 	return result{}, &usageError{fmt.Sprintf("unknown setting %q", key), "settings get"}
 }
@@ -214,15 +223,17 @@ func settingsGet(*app, *flag.FlagSet) runFunc {
 func settingsSet(_ *app, fs *flag.FlagSet) runFunc {
 	move := fs.Bool("move", false, "with data-dir: move the VMs' and disks' state to the new directory")
 	return func(ctx context.Context, c *core.Core, args []string) (result, error) {
+		if *move && args[0] != keyDataDir {
+			return result{}, &usageError{"--move is only for data-dir", "settings set"}
+		}
 		var err error
 		switch args[0] {
 		case keyDataDir:
 			err = c.SetDataDir(ctx, args[1], *move)
 		case keyImageProject:
-			if *move {
-				return result{}, &usageError{"--move is only for data-dir", "settings set"}
-			}
 			err = core.SetImageProject(args[1])
+		case keyTerminal:
+			err = core.SetTerminal(args[1])
 		default:
 			err = &usageError{fmt.Sprintf("unknown setting %q", args[0]), "settings set"}
 		}

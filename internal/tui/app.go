@@ -167,6 +167,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, func() tea.Msg { return cmdPaletteFilterMsg{args: args} }
 		}
 		return a, func() tea.Msg { return result }
+	case terminalOpenedMsg:
+		a.vmlist.flashMsg = "Connecting in " + msg.name
+		a.vmlist.flashIsError = msg.err != nil
+		if msg.err != nil {
+			a.vmlist.flashMsg = msg.err.Error()
+		}
+		return a, nil
 	case cmdPaletteFilterMsg:
 		a.applyFilterArgs(msg.args)
 		return a, nil
@@ -638,6 +645,16 @@ func (a App) dispatchAction(action menuAction) (tea.Model, tea.Cmd) {
 		return a, tea.ExecProcess(c, func(err error) tea.Msg {
 			return backToMenuMsg{}
 		})
+
+	case actionSSHWindow:
+		c, err := core.SSHCommand(a.activeConfig.VMName)
+		if err != nil {
+			return a, func() tea.Msg { return terminalOpenedMsg{err: err} }
+		}
+		return a, func() tea.Msg {
+			t, err := core.OpenTerminal(context.Background(), "", c)
+			return terminalOpenedMsg{t.Name, err}
+		}
 
 	case actionTransfer:
 		a.transferForm = newTransferModel(a.activeConfig)

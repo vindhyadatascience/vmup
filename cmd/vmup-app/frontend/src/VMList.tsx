@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { matches } from "./filter";
 import Menu from "./Menu";
+import { openIn } from "./openIn";
 import type { Go } from "./pages";
 import { App, runningOp, type Port, type Run, type State, type VM } from "./service";
 
@@ -142,7 +143,12 @@ function Actions({ vm, state, run, go }: { vm: VM; state: State; run: Run; go: G
         name={vm.name}
         items={[
           { label: "Details", onClick: () => go({ at: "vm-info", vm: vm.name }) },
-          vm.state === "running" && { label: "Open Terminal (SSH)", onClick: () => run(App.OpenSSH(vm.name)) },
+          vm.state === "running" && { label: "Open Terminal (SSH)", onClick: () => run(App.OpenSSH(vm.name, "")) },
+          vm.state === "running" && { label: "Open in", items: openIn(vm.name, state.settings, run) },
+          vm.state === "running" && {
+            label: "Open Shell through Tunnel",
+            onClick: () => run(App.OpenTunnelShell(vm.name, "")),
+          },
           vm.state === "running" && { label: "Copy Files…", onClick: () => go({ at: "copy", vm: vm.name }) },
           { label: "Edit…", onClick: () => go({ at: "edit-vm", vm: vm.name }) },
           vm.state === "running" && { label: "Attach Disk…", onClick: () => go({ at: "attach", vm: vm.name }) },

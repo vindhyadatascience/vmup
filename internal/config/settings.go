@@ -21,6 +21,10 @@ type Settings struct {
 	//   pointer to "" → explicitly cleared; show only standard public images
 	//   pointer to p  → list images from project p
 	ImageProject *string `json:"image_project,omitempty"`
+
+	// Terminal is the ID of the terminal program to open windows in, or empty
+	// for the automatic choice.
+	Terminal string `json:"terminal,omitempty"`
 }
 
 // EffectiveImageProject resolves the configured image project, applying the

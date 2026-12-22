@@ -20,6 +20,8 @@
 	<string>12.0.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>vmup opens SSH sessions in a window of your terminal program.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright 2026 Vindhya Data Science, Inc.</string>
 	<key>NSAppTransportSecurity</key>

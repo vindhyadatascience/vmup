@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 
@@ -37,6 +38,7 @@ func Main(args []string) int {
 			return c
 		},
 		in: os.Stdin, out: os.Stdout, err: os.Stderr,
+		runSession: (*exec.Cmd).Run, openTerminal: core.OpenTerminal,
 		interactive: isTerminal(os.Stdin) && isTerminal(os.Stderr),
 	}
 	return a.run(ctx, args)

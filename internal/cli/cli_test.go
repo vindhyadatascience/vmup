@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +20,7 @@ import (
 	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/gcloud"
+	"github.com/vindhyadatascience/vmup/internal/terminal"
 )
 
 // fakeGCloud panics on anything not faked.
@@ -167,6 +171,8 @@ type env struct {
 	tun         *fakeTunnels
 	interactive bool
 	in          io.Reader
+	session     error  // how one ends
+	opened      string // the terminal that was last opened
 	out, err    string // of the last run
 }
 
@@ -185,9 +191,18 @@ func setup(t *testing.T) *env {
 
 func (e *env) runCtx(ctx context.Context, args ...string) int {
 	var out, errOut bytes.Buffer
-	a := &app{in: e.in, out: &out, err: &errOut, interactive: e.interactive, newCore: func() *core.Core {
-		return &core.Core{GCloud: e.g, Terraform: e.tf, Tunnels: e.tun, FrontEnd: "cli"}
-	}}
+	a := &app{in: e.in, out: &out, err: &errOut, interactive: e.interactive,
+		runSession: func(cmd *exec.Cmd) error {
+			fmt.Fprintln(cmd.Stdout, strings.Join(cmd.Args[:4], " "))
+			return e.session
+		},
+		openTerminal: func(_ context.Context, id string, _ *exec.Cmd) (terminal.Terminal, error) {
+			e.opened = id
+			return terminal.Terminal{ID: "kitty", Name: "Kitty"}, nil
+		},
+		newCore: func() *core.Core {
+			return &core.Core{GCloud: e.g, Terraform: e.tf, Tunnels: e.tun, FrontEnd: "cli"}
+		}}
 	code := a.run(ctx, args)
 	e.out, e.err = out.String(), errOut.String()
 	return code
@@ -307,7 +322,7 @@ func TestUsageErrors(t *testing.T) {
 		"vm create x --boot-disk-size big", "vm stop", "vm stop a --all",
 		"disk resize d", "disk detach d", "disk detach d a --all", "disk attach d",
 		"transfer up a x", "settings get nope", "settings set nope x", "settings set data-dir",
-		"settings set image-project x --move", "tunnel start", "doctor x", "vm list --yes",
+		"settings set image-project x --move", "ssh", "ssh a", "tunnel start", "doctor x", "vm list --yes",
 	} {
 		e.wantError(exitUsage, "usage", strings.Fields(line)...)
 	}
@@ -551,11 +566,40 @@ func quote(s string) string {
 	return string(b)
 }
 
+func TestSSH(t *testing.T) {
+	e := setup(t)
+	e.addVM("a", "RUNNING")
+	e.want(exitOK, "ssh", "a")
+	if e.out != "gcloud compute ssh a\n" {
+		t.Errorf("got %q", e.out)
+	}
+	if runtime.GOOS != "windows" {
+		e.session = exec.Command("/bin/sh", "-c", "exit 42").Run()
+		if e.want(42, "ssh", "a"); e.err != "" {
+			t.Errorf("stderr: %q", e.err)
+		}
+	}
+	e.session = exec.ErrNotFound
+	e.want(exitError, "ssh", "a")
+
+	e.wantJSON(exitOK, `{"vm":"a","terminal":"kitty"}`, "ssh", "a", "--in", "kitty")
+	if e.opened != "kitty" {
+		t.Errorf("opened %q", e.opened)
+	}
+	e.want(exitOK, "ssh", "a", "--in", "preferred")
+	if e.contains("text", e.out, "in Kitty"); e.opened != "" {
+		t.Errorf("opened %q", e.opened)
+	}
+	e.wantError(exitError, "not_found", "ssh", "b", "--in", "kitty")
+}
+
 func TestSettings(t *testing.T) {
 	e := setup(t)
 	e.addVM("a", "RUNNING")
 	base, dir := config.BaseDir(), filepath.Join(t.TempDir(), "data")
-	e.wantJSON(exitOK, `{"data_dir":`+quote(base)+`,"image_project":"`+config.DefaultImageProject+`"}`, "settings", "get")
+	e.wantJSON(exitOK, `{"data_dir":`+quote(base)+`,"image_project":"`+config.DefaultImageProject+`","terminal":"automatic"}`, "settings", "get")
+	e.wantJSON(exitOK, `{"terminal":"automatic"}`, "settings", "set", "terminal", "automatic")
+	e.wantError(exitUsage, "invalid", "settings", "set", "terminal", "nope")
 	e.wantJSON(exitOK, `{"image_project":""}`, "settings", "set", "image-project", "")
 	e.wantJSON(exitOK, `{"image_project":""}`, "settings", "get", "image-project")
 

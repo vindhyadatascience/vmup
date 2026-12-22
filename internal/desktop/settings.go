@@ -6,6 +6,7 @@ import (
 
 	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/core"
+	"github.com/vindhyadatascience/vmup/internal/terminal"
 )
 
 // Settings are the user's settings.
@@ -13,16 +14,32 @@ type Settings struct {
 	DataDir        string `json:"dataDir"` // where the VMs' and disks' configuration and state are kept
 	DefaultDataDir string `json:"defaultDataDir"`
 	ImageProject   string `json:"imageProject"` // whose images are offered first; may be empty
+
+	Terminal string `json:"terminal"` // the ID of the preferred terminal, or empty for the automatic choice
+	// Terminals are the installed ones, in the order to offer them.
+	Terminals []terminal.Terminal `json:"terminals"`
+	// AutomaticTerminal is the name of the automatic choice.
+	AutomaticTerminal string `json:"automaticTerminal"`
 }
 
 func readSettings() Settings {
 	s := core.GetSettings()
-	return Settings{DataDir: s.DataDir, DefaultDataDir: config.BaseDir(), ImageProject: s.ImageProject}
+	return Settings{DataDir: s.DataDir, DefaultDataDir: config.BaseDir(), ImageProject: s.ImageProject,
+		Terminal: s.Terminal, Terminals: core.Terminals(), AutomaticTerminal: core.DefaultTerminal().Name}
 }
 
 // SetImageProject changes Settings.ImageProject.
 func (a *App) SetImageProject(project string) error {
 	if err := core.SetImageProject(project); err != nil {
+		return err
+	}
+	a.change(func() { a.state.Settings = readSettings() })
+	return nil
+}
+
+// SetTerminal changes Settings.Terminal.
+func (a *App) SetTerminal(id string) error {
+	if err := core.SetTerminal(id); err != nil {
 		return err
 	}
 	a.change(func() { a.state.Settings = readSettings() })

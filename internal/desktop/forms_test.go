@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -521,42 +520,20 @@ func TestSettings(t *testing.T) {
 
 func TestOpenSSH(t *testing.T) {
 	e := setup(t)
+	var in string
 	var args []string
-	e.openTerminal = func(cmd *exec.Cmd) error { args = cmd.Args; return nil }
-	if err := e.OpenSSH("a"); err != nil || !slices.Contains(args, "ssh") || !slices.Contains(args, "a") {
-		t.Errorf("%v, args %q", err, args)
+	e.openTerminal = func(id string, cmd *exec.Cmd) error { in, args = id, cmd.Args; return nil }
+	if err := e.OpenSSH("a", "kitty"); err != nil || in != "kitty" || !slices.Contains(args, "ssh") || !slices.Contains(args, "a") {
+		t.Errorf("%v, in %q, args %q", err, in, args)
 	}
-	wantError(t, "unknown VM", e.OpenSSH("nope"), "no VM named")
-}
+	wantError(t, "unknown VM", e.OpenSSH("nope", ""), "no VM named")
 
-func TestTerminalCommand(t *testing.T) {
-	ssh := &exec.Cmd{Path: "/opt/it's/gcloud", Args: []string{"gcloud", "ssh", "a"}}
-	none := func(string) (string, error) { return "", exec.ErrNotFound }
-
-	cmd, err := terminalCommand("darwin", ssh, none)
-	if err != nil {
-		t.Fatal(err)
+	op, _ := e.ended(e.OpenTunnelShell("a", ""))
+	if op.Status != OpDone || in != "" || args[0] != "ssh" || !slices.Contains(args, "2222") {
+		t.Errorf("op %+v, in %q, args %q", op, in, args)
 	}
-	defer os.Remove(cmd.Args[1])
-	script, err := os.ReadFile(cmd.Args[1])
-	if err != nil || !strings.HasSuffix(string(script), `exec '/opt/it'\''s/gcloud' 'ssh' 'a'`+"\n") {
-		t.Errorf("%v, script %s", err, strconv.Quote(string(script)))
+	wantError(t, "unknown terminal", e.SetTerminal("nope"), "nope")
+	if err := e.SetTerminal("automatic"); err != nil || e.State().Settings.Terminal != "" {
+		t.Errorf("%v, %+v", err, e.State().Settings)
 	}
-
-	cmd, _ = terminalCommand("windows", ssh, none)
-	if got := strings.Join(cmd.Args, " "); got != "cmd /c start vmup cmd /k gcloud ssh a" {
-		t.Errorf("windows: %q", got)
-	}
-
-	cmd, _ = terminalCommand("linux", ssh, func(name string) (string, error) {
-		if name == "konsole" {
-			return "/usr/bin/konsole", nil
-		}
-		return "", exec.ErrNotFound
-	})
-	if want := []string{"/usr/bin/konsole", "-e", "/opt/it's/gcloud", "ssh", "a"}; !slices.Equal(cmd.Args, want) {
-		t.Errorf("linux: %q", cmd.Args)
-	}
-	_, err = terminalCommand("linux", ssh, none)
-	wantError(t, "no terminal", err, "no terminal program")
 }

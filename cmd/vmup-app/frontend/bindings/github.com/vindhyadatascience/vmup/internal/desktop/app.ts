@@ -174,10 +174,11 @@ export function OpenInstallPage(): $CancellablePromise<void> {
 }
 
 /**
- * OpenSSH opens a terminal window with a shell on a VM.
+ * OpenSSH opens a shell on a VM in a window of the terminal with the given ID,
+ * or of the preferred one if it is empty.
  */
-export function OpenSSH(name: string): $CancellablePromise<void> {
-    return $Call.ByID(629573032, name);
+export function OpenSSH(name: string, terminal: string): $CancellablePromise<void> {
+    return $Call.ByID(629573032, name, terminal);
 }
 
 /**
@@ -193,6 +194,14 @@ export function OpenTransferTunnel(vm: string): $CancellablePromise<number> {
  */
 export function OpenTunnel(vm: string, local: string): $CancellablePromise<void> {
     return $Call.ByID(2922702124, vm, local);
+}
+
+/**
+ * OpenTunnelShell is OpenSSH through the VM's transfer tunnel, which it opens
+ * first if there is none. The shell uses plain ssh instead of gcloud.
+ */
+export function OpenTunnelShell(name: string, terminal: string): $CancellablePromise<number> {
+    return $Call.ByID(791390, name, terminal);
 }
 
 /**
@@ -260,6 +269,13 @@ export function SetDataDir(dir: string, move: boolean): $CancellablePromise<numb
  */
 export function SetImageProject(project: string): $CancellablePromise<void> {
     return $Call.ByID(2668696268, project);
+}
+
+/**
+ * SetTerminal changes Settings.Terminal.
+ */
+export function SetTerminal(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1254162866, id);
 }
 
 /**

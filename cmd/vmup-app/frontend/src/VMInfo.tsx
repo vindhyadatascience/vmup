@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { CopyButton, Facts, useLoad } from "./form";
+import Menu from "./Menu";
+import { openIn } from "./openIn";
 import type { Go } from "./pages";
 import { App, type Run, type State } from "./service";
 
@@ -54,9 +56,12 @@ export default function VMInfo({ name, state, run, go }: { name: string; state: 
         <button onClick={() => go({ at: "vms" })}>Back</button>
         <button onClick={() => go({ at: "edit-vm", vm: name })}>Edit…</button>
         {vm?.state === "running" && (
-          <button className="primary" onClick={() => run(App.OpenSSH(name))}>
-            Open Terminal
-          </button>
+          <>
+            <Menu label="Open in" name={name} items={openIn(name, state.settings, run)} />
+            <button className="primary" onClick={() => run(App.OpenSSH(name, ""))}>
+              Open Terminal
+            </button>
+          </>
         )}
       </div>
     </section>

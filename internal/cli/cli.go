@@ -10,10 +10,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os/exec"
 	"slices"
 	"strings"
 
 	"github.com/vindhyadatascience/vmup/internal/core"
+	"github.com/vindhyadatascience/vmup/internal/terminal"
 )
 
 // Exit codes. Scripts rely on them, so they must not change.
@@ -33,6 +35,9 @@ type app struct {
 	out, err io.Writer
 	// interactive means there is a person to ask, on in and err.
 	interactive bool
+
+	runSession   func(*exec.Cmd) error // runs a command that takes over the terminal
+	openTerminal func(ctx context.Context, id string, cmd *exec.Cmd) (terminal.Terminal, error)
 
 	unanswered bool // a question was refused for want of anyone to answer it
 }
@@ -61,7 +66,7 @@ type command struct {
 
 // commands lists every command, in the order help shows them.
 func commands() []command {
-	return slices.Concat(overviewCommands, vmCommands, tunnelCommands, diskCommands, transferCommands, settingsCommands)
+	return slices.Concat(overviewCommands, vmCommands, sshCommands, tunnelCommands, diskCommands, transferCommands, settingsCommands)
 }
 
 // usageError is a command line that makes no sense.
@@ -121,6 +126,10 @@ func (a *app) run(ctx context.Context, args []string) int {
 		}
 	}
 	res, err := runCommand(ctx, c, pos)
+	var session *sessionError
+	if errors.As(err, &session) {
+		return session.code
+	}
 	if err != nil {
 		return a.fail(err, res, asJSON)
 	}

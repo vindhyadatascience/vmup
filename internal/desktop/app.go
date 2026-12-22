@@ -50,9 +50,10 @@ type Hooks struct {
 	Quit func()
 
 	// LoginCommand and OpenTerminal replace what logs in to Google Cloud and
-	// what opens a terminal window. nil means the real thing.
+	// what opens a terminal window; an empty ID means the preferred terminal.
+	// nil means the real thing.
 	LoginCommand func(core.AuthKind) *exec.Cmd
-	OpenTerminal func(*exec.Cmd) error
+	OpenTerminal func(id string, cmd *exec.Cmd) error
 }
 
 // App is the service the user interface calls. Methods
@@ -67,7 +68,7 @@ type App struct {
 	// Replaced in tests.
 	loginCommand func(core.AuthKind) *exec.Cmd
 	importEnv    func(context.Context)
-	openTerminal func(*exec.Cmd) error
+	openTerminal func(id string, cmd *exec.Cmd) error
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -97,17 +98,20 @@ func New(c *core.Core, version string, hooks Hooks) *App {
 		hooks:        hooks,
 		loginCommand: core.LoginCommand,
 		importEnv:    importShellEnv,
-		openTerminal: openTerminal,
 		kick:         make(chan struct{}, 1),
 		dirty:        make(chan struct{}, 1),
 	}
 	if hooks.LoginCommand != nil {
 		a.loginCommand = hooks.LoginCommand
 	}
-	if hooks.OpenTerminal != nil {
-		a.openTerminal = hooks.OpenTerminal
-	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
+	a.openTerminal = hooks.OpenTerminal
+	if a.openTerminal == nil {
+		a.openTerminal = func(id string, cmd *exec.Cmd) error {
+			_, err := core.OpenTerminal(a.ctx, id, cmd)
+			return err
+		}
+	}
 	a.state = State{Version: version, VMs: []VM{}, Disks: []DataDisk{}, Settings: readSettings()}
 	return a
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/gcloud"
@@ -97,6 +99,26 @@ func TestRetryAfterLogin(t *testing.T) {
 	var invalid *core.InvalidConfigError
 	if msg, ok := cmd().(progressDoneMsg); !ok || !errors.As(msg.err, &invalid) {
 		t.Errorf("retry gave %#v", msg)
+	}
+}
+
+func TestConnectInWindow(t *testing.T) {
+	var app tea.Model = *NewApp(&core.Core{})
+	app, _ = app.Update(terminalOpenedMsg{name: "Kitty"})
+	if v := app.(App).vmlist; v.flashMsg != "Connecting in Kitty" || v.flashIsError {
+		t.Errorf("message %q", v.flashMsg)
+	}
+	app, _ = app.Update(terminalOpenedMsg{err: errors.New("boom")})
+	if v := app.(App).vmlist; v.flashMsg != "boom" || !v.flashIsError {
+		t.Errorf("message %q", v.flashMsg)
+	}
+}
+
+// A preferred terminal that was uninstalled stays selected.
+func TestTerminalOptions(t *testing.T) {
+	options := terminalOptions("gone")
+	if last := options[len(options)-1]; options[0].Value != "" || last.Value != "gone" {
+		t.Errorf("options %v", options)
 	}
 }
 
