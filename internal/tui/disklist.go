@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -139,7 +140,7 @@ func loadDiskList() tea.Msg {
 
 		go func(p string) {
 			defer wg.Done()
-			disks, err := gcloud.FetchDisksByProject(p)
+			disks, err := gcloud.FetchDisksByProject(context.Background(), p)
 			if err != nil {
 				disks = make(map[string]gcloud.DiskInfo)
 			}
@@ -150,7 +151,7 @@ func loadDiskList() tea.Msg {
 
 		go func(p string) {
 			defer wg.Done()
-			instances, err := gcloud.FetchInstancesByProject(p)
+			instances, err := gcloud.FetchInstancesByProject(context.Background(), p)
 			if err != nil {
 				instances = make(map[string]gcloud.InstanceInfo)
 			}

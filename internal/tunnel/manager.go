@@ -17,13 +17,18 @@ import (
 type Manager struct {
 	mu        sync.Mutex
 	processes map[string]map[string]*os.Process // vmName → (portKey → process)
+
+	// foreign holds the PIDs of tunnels another running vmup opened and Refresh
+	// picked up. StopTransferTunnels leaves those alone.
+	foreign map[int]bool
 }
 
 func NewManager() *Manager {
 	m := &Manager{
 		processes: make(map[string]map[string]*os.Process),
+		foreign:   make(map[int]bool),
 	}
-	m.recoverTunnels()
+	m.recoverTunnels(false)
 	return m
 }
 
@@ -36,7 +41,15 @@ func pidFilePath(vmName, local, remote string) string {
 }
 
 func writePIDFile(path string, pid int) {
-	_ = os.WriteFile(path, []byte(strconv.Itoa(pid)), 0o644)
+	// Rename into place: other vmup processes scan these files and would drop
+	// a half-written one as corrupt.
+	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
+	if err := os.WriteFile(tmp, []byte(strconv.Itoa(pid)), 0o644); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+	}
 }
 
 func removePIDFile(path string) {
@@ -52,8 +65,44 @@ func isPortBound(localPort string) bool {
 	return false
 }
 
-// recoverTunnels scans project directories for PID files and recovers live tunnels.
-func (m *Manager) recoverTunnels() {
+// bindGrace is how long a live tunnel may go without binding its local port
+// before its PID file counts as stale.
+const bindGrace = time.Minute
+
+// Refresh brings the manager up to date with the PID files, the record every
+// running vmup shares: it forgets tunnels that have ended and picks up ones
+// another vmup started since.
+func (m *Manager) Refresh() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refreshLocked()
+}
+
+func (m *Manager) refreshLocked() {
+	for vmName := range m.processes {
+		m.pruneLocked(vmName)
+	}
+	m.recoverTunnels(true)
+}
+
+// pruneLocked forgets the VM's tunnels whose process has ended.
+func (m *Manager) pruneLocked(vmName string) {
+	tunnels := m.processes[vmName]
+	for key, proc := range tunnels {
+		if !m.isAlive(proc) {
+			m.removeStalePID(vmName, key, proc.Pid)
+			delete(m.foreign, proc.Pid)
+			delete(tunnels, key)
+		}
+	}
+	if len(tunnels) == 0 {
+		delete(m.processes, vmName)
+	}
+}
+
+// recoverTunnels scans project directories for PID files and recovers live
+// tunnels, marking them foreign if asked. The caller holds m.mu.
+func (m *Manager) recoverTunnels(foreign bool) {
 	for _, vmName := range config.ListProjects() {
 		projDir := config.ProjectDir(vmName)
 		entries, err := os.ReadDir(projDir)
@@ -77,6 +126,11 @@ func (m *Manager) recoverTunnels() {
 			}
 			localPort, remotePort := parts[0], parts[1]
 
+			key := fmt.Sprintf("%s:%s", localPort, remotePort)
+			if _, known := m.processes[vmName][key]; known {
+				continue
+			}
+
 			data, err := os.ReadFile(pidPath)
 			if err != nil {
 				removePIDFile(pidPath)
@@ -96,15 +150,20 @@ func (m *Manager) recoverTunnels() {
 			}
 
 			if !isPortBound(localPort) {
-				removePIDFile(pidPath)
+				// It may still be connecting; only an old file is stale.
+				if info, err := e.Info(); err != nil || time.Since(info.ModTime()) > bindGrace {
+					removePIDFile(pidPath)
+				}
 				continue
 			}
 
-			key := fmt.Sprintf("%s:%s", localPort, remotePort)
 			if m.processes[vmName] == nil {
 				m.processes[vmName] = make(map[string]*os.Process)
 			}
 			m.processes[vmName][key] = proc
+			if foreign {
+				m.foreign[proc.Pid] = true
+			}
 		}
 	}
 }
@@ -122,10 +181,16 @@ func (m *Manager) localPortOwner(localPort string) string {
 	return ""
 }
 
-func (m *Manager) removeStalePID(vmName, key string) {
+// removeStalePID removes the tunnel's PID file, unless another vmup has since
+// started a new tunnel on the same ports and the file now names that one.
+func (m *Manager) removeStalePID(vmName, key string, pid int) {
 	parts := strings.SplitN(key, ":", 2)
-	if len(parts) == 2 {
-		removePIDFile(pidFilePath(vmName, parts[0], parts[1]))
+	if len(parts) != 2 {
+		return
+	}
+	path := pidFilePath(vmName, parts[0], parts[1])
+	if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == strconv.Itoa(pid) {
+		removePIDFile(path)
 	}
 }
 
@@ -138,6 +203,7 @@ const TransferRemotePort = "22"
 // holds localPort.
 func (m *Manager) reserveLocalPort(vmName, localPort string) error {
 	m.mu.Lock()
+	m.refreshLocked()
 	if owner := m.localPortOwner(localPort); owner != "" {
 		m.mu.Unlock()
 		if owner == vmName {
@@ -272,8 +338,22 @@ func (m *Manager) TransferTunnelPort(vmName string) string {
 	return ""
 }
 
-// StopTransferTunnels closes every transfer tunnel, leaving service tunnels
-// running. Service tunnels are meant to outlive the vmup process (that is what
+// ReuseTransferTunnel is TransferTunnelPort for a caller about to use the
+// tunnel: from here on this process owns it and StopTransferTunnels closes it.
+func (m *Manager) ReuseTransferTunnel(vmName string) string {
+	port := m.TransferTunnelPort(vmName)
+	if port != "" {
+		m.mu.Lock()
+		if proc := m.processes[vmName][port+":"+TransferRemotePort]; proc != nil {
+			delete(m.foreign, proc.Pid)
+		}
+		m.mu.Unlock()
+	}
+	return port
+}
+
+// StopTransferTunnels closes every transfer tunnel except those another running
+// vmup opened, leaving service tunnels running. Service tunnels are meant to outlive the vmup process (that is what
 // recoverTunnels exists for); a transfer tunnel is tied to one task and would
 // otherwise linger, holding a local port that the next transfer wants.
 func (m *Manager) StopTransferTunnels() {
@@ -283,7 +363,7 @@ func (m *Manager) StopTransferTunnels() {
 	for vmName, tunnels := range m.processes {
 		for key, proc := range tunnels {
 			parts := strings.SplitN(key, ":", 2)
-			if len(parts) != 2 || parts[1] != TransferRemotePort {
+			if len(parts) != 2 || parts[1] != TransferRemotePort || m.foreign[proc.Pid] {
 				continue
 			}
 			_ = killProcessTree(proc)
@@ -308,10 +388,12 @@ func (m *Manager) StartAll(cfg config.Config) []error {
 
 func (m *Manager) StopAll(vmName string) {
 	m.mu.Lock()
+	m.refreshLocked()
 	if tunnels, ok := m.processes[vmName]; ok {
 		for key, proc := range tunnels {
 			_ = killProcessTree(proc)
-			m.removeStalePID(vmName, key)
+			m.removeStalePID(vmName, key, proc.Pid)
+			delete(m.foreign, proc.Pid)
 			delete(tunnels, key)
 		}
 		delete(m.processes, vmName)
@@ -326,18 +408,10 @@ func (m *Manager) ActivePIDsForVM(vmName string) map[string]int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	tunnels := m.processes[vmName]
-	pids := make(map[string]int, len(tunnels))
-	for key, proc := range tunnels {
-		if m.isAlive(proc) {
-			pids[key] = proc.Pid
-		} else {
-			m.removeStalePID(vmName, key)
-			delete(tunnels, key)
-		}
-	}
-	if len(tunnels) == 0 {
-		delete(m.processes, vmName)
+	m.pruneLocked(vmName)
+	pids := make(map[string]int, len(m.processes[vmName]))
+	for key, proc := range m.processes[vmName] {
+		pids[key] = proc.Pid
 	}
 	return pids
 }
@@ -351,17 +425,10 @@ func (m *Manager) ActivePIDs() map[string]int {
 	defer m.mu.Unlock()
 
 	pids := make(map[string]int)
-	for vmName, tunnels := range m.processes {
-		for key, proc := range tunnels {
-			if m.isAlive(proc) {
-				pids[key] = proc.Pid
-			} else {
-				m.removeStalePID(vmName, key)
-				delete(tunnels, key)
-			}
-		}
-		if len(tunnels) == 0 {
-			delete(m.processes, vmName)
+	for vmName := range m.processes {
+		m.pruneLocked(vmName)
+		for key, proc := range m.processes[vmName] {
+			pids[key] = proc.Pid
 		}
 	}
 	return pids

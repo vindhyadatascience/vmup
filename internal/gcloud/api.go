@@ -1,6 +1,7 @@
 package gcloud
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -51,12 +52,16 @@ func invalidateToken() {
 // --- HTTP helpers ---
 
 func apiGet(url string) ([]byte, error) {
+	return apiGetContext(context.Background(), url)
+}
+
+func apiGetContext(ctx context.Context, url string) ([]byte, error) {
 	token, err := getAccessToken()
 	if err != nil {
 		return nil, err
 	}
 
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +85,7 @@ func apiGet(url string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		req, _ = http.NewRequest("GET", url, nil)
+		req, _ = http.NewRequestWithContext(ctx, "GET", url, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err = httpClient.Do(req)
 		if err != nil {
@@ -127,9 +132,9 @@ type instancesAggregatedList struct {
 
 // FetchInstancesByProject returns a map of instance name → InstanceInfo
 // for all instances in the given project across all zones.
-func FetchInstancesByProject(projectID string) (map[string]InstanceInfo, error) {
+func FetchInstancesByProject(ctx context.Context, projectID string) (map[string]InstanceInfo, error) {
 	url := fmt.Sprintf("https://compute.googleapis.com/compute/v1/projects/%s/aggregated/instances", projectID)
-	body, err := apiGet(url)
+	body, err := apiGetContext(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -178,9 +183,9 @@ type disksAggregatedList struct {
 
 // FetchDisksByProject returns a map of disk name → DiskInfo
 // for all disks in the given project across all zones.
-func FetchDisksByProject(projectID string) (map[string]DiskInfo, error) {
+func FetchDisksByProject(ctx context.Context, projectID string) (map[string]DiskInfo, error) {
 	url := fmt.Sprintf("https://compute.googleapis.com/compute/v1/projects/%s/aggregated/disks", projectID)
-	body, err := apiGet(url)
+	body, err := apiGetContext(ctx, url)
 	if err != nil {
 		return nil, err
 	}

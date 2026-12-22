@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 type logLineMsg string
@@ -195,46 +197,14 @@ func (m progressModel) View() string {
 	return b.String()
 }
 
-// logWriter sends each line written to it as a tea.Msg
-type logWriter struct {
-	send func(tea.Msg)
-	buf  string
-}
-
-func newLogWriter(p *tea.Program) *logWriter {
-	return &logWriter{send: p.Send}
-}
-
-func (w *logWriter) Flush() {
-	if w.buf != "" {
-		w.send(logLineMsg(w.buf))
-		w.buf = ""
-	}
-}
-
-func (w *logWriter) Write(p []byte) (int, error) {
-	w.buf += string(p)
-	for {
-		idx := strings.IndexAny(w.buf, "\r\n")
-		if idx == -1 {
-			break
-		}
-
-		line := w.buf[:idx]
-		// A lone \r means the writer is redrawing the current line (scp's
-		// progress meter); \r\n is an ordinary line break with CRLF endings.
-		inPlace := w.buf[idx] == '\r'
-		if inPlace && idx+1 < len(w.buf) && w.buf[idx+1] == '\n' {
-			idx++
-			inPlace = false
-		}
-		w.buf = w.buf[idx+1:]
-
-		if inPlace {
-			w.send(logReplaceLineMsg(line))
+// newLogWriter returns a writer that shows each line written to it in the
+// progress log.
+func newLogWriter(p *tea.Program) *core.LineWriter {
+	return core.NewLineWriter(func(line string, replace bool) {
+		if replace {
+			p.Send(logReplaceLineMsg(line))
 		} else {
-			w.send(logLineMsg(line))
+			p.Send(logLineMsg(line))
 		}
-	}
-	return len(p), nil
+	})
 }

@@ -22,8 +22,10 @@ You can also build directly with `go build -o vmup .`.
 
 ## Project layout
 
-- `main.go`, `embed.go` — entry point and embedded Terraform assets
+- `main.go` — entry point
 - `assets/` — embedded Terraform (`*.tf`) provisioned at runtime
+- `internal/core/` — VM lifecycle, tunnels and preflight checks, independent of any
+  user interface; front ends call it and render its events
 - `internal/tui/` — Bubble Tea TUI screens and components
 - `internal/gcloud/` — gcloud CLI / Compute API integration
 - `internal/config/` — settings and `terraform.tfvars` read/write
