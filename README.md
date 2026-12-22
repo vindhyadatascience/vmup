@@ -66,6 +66,16 @@ The TUI presents a menu with the following options:
 
 - **Destroy VM** - Tear down all resources with `terraform destroy` and clean up the project directory.
 
+## Use it from Claude and other AI assistants
+
+`vmup mcp` is an MCP server, so an assistant on your own subscription can manage your VMs. Set one up with:
+
+```bash
+vmup mcp install claude-code --write   # or claude-desktop, codex, gemini
+```
+
+Without `--write` it prints what to add yourself. Whatever costs money or destroys something returns a dry run first. See [Use vmup from Claude and other AI assistants](docs/usage/ai-assistants.md).
+
 ## How It Works
 
 - Project state is stored in `~/.vmup/projects/<vm-name>/` (terraform.tfvars, .terraform/, terraform.tfstate)

@@ -17,6 +17,8 @@ var version = "dev"
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "mcp":
+			os.Exit(runMCP(os.Args[2:], os.Stdout, os.Stderr))
 		case "--version", "-v", "version":
 			fmt.Printf("vmup %s\n", version)
 			return
@@ -24,6 +26,7 @@ func main() {
 			fmt.Println("vmup — a TUI for launching and managing GCP compute instances")
 			fmt.Println("\nUsage:")
 			fmt.Println("  vmup            Launch the interactive TUI")
+			fmt.Println("  vmup mcp        Serve AI assistants over MCP (see 'vmup mcp --help')")
 			fmt.Println("  vmup --version  Print the version and exit")
 			return
 		}
