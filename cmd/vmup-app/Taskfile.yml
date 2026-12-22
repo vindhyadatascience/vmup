@@ -115,7 +115,7 @@ tasks:
 
   bindings:
     summary: Generates the TypeScript bindings of the Go services
-    sources: ['*.go', ../../internal/desktop/*.go, ../../go.mod]
+    sources: ['*.go', ../../internal/desktop/*.go, ../../internal/terminal/*.go, ../../go.mod]
     generates: [frontend/bindings/**/*]
     cmds:
       - wails3 generate bindings -ts -i -clean=true {{if eq OS "linux"}}-f "-tags desktop"{{end}}

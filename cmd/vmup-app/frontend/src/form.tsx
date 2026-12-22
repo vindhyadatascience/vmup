@@ -20,7 +20,10 @@ export function FormPage(props: {
 }) {
   // A new step starts at its top, however far the one before was scrolled.
   const form = useRef<HTMLFormElement>(null);
-  useLayoutEffect(() => form.current?.closest("main")?.scrollTo(0, 0), [props.title]);
+  // In braces: scrollTo may return a promise, which React would take for a cleanup function.
+  useLayoutEffect(() => {
+    form.current?.closest("main")?.scrollTo(0, 0);
+  }, [props.title]);
   return (
     <form
       ref={form}

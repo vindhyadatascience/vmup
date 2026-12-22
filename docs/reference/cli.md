@@ -29,6 +29,7 @@ To let an AI assistant drive vmup, see `vmup mcp` in [AI Assistants](../usage/ai
 | `vmup vm stop NAME` | Close a VM's tunnels and stop it |
 | `vmup vm stop --all` | Close all tunnels and stop all VMs, in every project **(asks)** |
 | `vmup vm destroy NAME` | Destroy a VM and its boot disk **(asks)** |
+| `vmup ssh VM` | Open a shell on a running VM, in this terminal or with `--in TERMINAL` in a new window |
 | `vmup tunnel list [VM]` | List open tunnels |
 | `vmup tunnel start VM` | Open the tunnels of a running VM; they stay open after the command ends |
 | `vmup tunnel stop VM` | Close all tunnels of a VM |
@@ -42,7 +43,7 @@ To let an AI assistant drive vmup, see `vmup mcp` in [AI Assistants](../usage/ai
 | `vmup transfer up VM LOCAL REMOTE` | Copy a file or directory to a VM |
 | `vmup transfer down VM REMOTE LOCAL` | Copy a file or directory from a VM; a directory needs `--recurse` |
 | `vmup settings get [KEY]` | Show all settings, or one |
-| `vmup settings set KEY VALUE` | Change `data-dir` (**asks** if there are VMs or disks) or `image-project` |
+| `vmup settings set KEY VALUE` | Change `data-dir` (**asks** if there are VMs or disks), `image-project` or `terminal` |
 
 ### Creating a VM
 
@@ -65,6 +66,13 @@ image), or `PROJECT/NAME`. The password for services on the VM is generated; see
 If creating a VM fails part-way, run the same command again to finish it, or
 `vmup vm destroy NAME` to remove what was created. To change a VM later, edit it in the
 interactive interface.
+
+### Opening a shell
+
+`vmup ssh NAME` runs in the terminal you are in. `--in ghostty` opens a new window of
+Ghostty instead, and `--in preferred` one of the terminal from the
+[settings](../usage/settings.md#terminal). See
+[the names of the terminals](../usage/tunnels-and-ssh.md#in-another-terminal).
 
 ### Changing the data directory
 
@@ -90,6 +98,9 @@ Copying files overwrites what is there without asking.
 | 3 | Confirmation was needed and not given; nothing was changed |
 | 4 | Busy: another vmup is changing the same VM or disk |
 
+`vmup ssh` without `--in` is an exception: once the session has begun, it exits with the
+code of the remote shell, or 255 if the connection failed.
+
 `vm start`, `vm create` and `tunnel start` exit with 1 if any tunnel could not be opened,
 even though the VM is up.
 
@@ -99,7 +110,8 @@ not an error. Run `vmup doctor` first if your script depends on being logged in.
 ## JSON output
 
 With `--json` a command prints a single JSON object to standard output. Progress,
-questions and warnings go to standard error, with or without it.
+questions and warnings go to standard error, with or without it. `vmup ssh` takes it only
+together with `--in`.
 
 ```console
 $ vmup tunnel list --json

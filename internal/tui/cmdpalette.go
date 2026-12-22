@@ -453,6 +453,9 @@ func vmPaletteCommands(vms []vmEntry, cursor int, bgRunning bool, progressDone b
 			cmds = append(cmds, makeCommand("c", "connect", "Connect through SSH", catCreate, cmdColorCreate, func() tea.Msg {
 				return vmListActionMsg{action: actionSSH, cfg: vm.cfg}
 			}))
+			cmds = append(cmds, makeCommand("C", "connect-window", "Connect in a new terminal window", catCreate, cmdColorCreate, func() tea.Msg {
+				return vmListActionMsg{action: actionSSHWindow, cfg: vm.cfg}
+			}))
 			cmds = append(cmds, makeCommand("t", "copy-files", "Copy files to/from the VM", catCreate, cmdColorCreate, func() tea.Msg {
 				return vmListActionMsg{action: actionTransfer, cfg: vm.cfg}
 			}))

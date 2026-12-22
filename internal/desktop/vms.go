@@ -328,8 +328,9 @@ func (a *App) VMInfo(name string) (VMInfo, error) {
 	return VMInfo{Config: fromConfig(cfg), Password: cfg.Password, SSHCommand: strings.Join(cmd.Args, " ")}, nil
 }
 
-// OpenSSH opens a terminal window with a shell on a VM.
-func (a *App) OpenSSH(name string) error {
+// OpenSSH opens a shell on a VM in a window of the terminal with the given ID,
+// or of the preferred one if it is empty.
+func (a *App) OpenSSH(name, terminal string) error {
 	if err := a.core.CheckGCloud(); err != nil {
 		return err
 	}
@@ -337,5 +338,21 @@ func (a *App) OpenSSH(name string) error {
 	if err != nil {
 		return err
 	}
-	return a.openTerminal(cmd)
+	return a.openTerminal(terminal, cmd)
+}
+
+// OpenTunnelShell is OpenSSH through the VM's transfer tunnel, which it opens
+// first if there is none. The shell uses plain ssh instead of gcloud.
+func (a *App) OpenTunnelShell(name, terminal string) (int, error) {
+	return a.start(target{vm: name, tunnels: true}, "Open a shell through a tunnel to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+		t, err := c.OpenTransferTunnel(ctx, name)
+		if err != nil {
+			return err
+		}
+		cmd, err := core.TunnelSSHCommand(name, t.Local)
+		if err != nil {
+			return err
+		}
+		return a.openTerminal(terminal, cmd)
+	})
 }

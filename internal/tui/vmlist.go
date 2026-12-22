@@ -477,15 +477,19 @@ func (m vmListModel) Update(msg tea.Msg) (vmListModel, tea.Cmd) {
 			return m, func() tea.Msg {
 				return vmListActionMsg{action: actionStopAll}
 			}
-		case "c":
+		case "c", "C":
 			vm := m.displayVM(m.cursor)
 			if vm.status != "RUNNING" {
 				m.flashMsg = fmt.Sprintf("SSH requires a running VM (current status: %s). Use 's' to start it first.", vm.status)
 				m.flashIsError = true
 				return m, nil
 			}
+			action := actionSSH
+			if msg.String() == "C" {
+				action = actionSSHWindow
+			}
 			return m, func() tea.Msg {
-				return vmListActionMsg{action: actionSSH, cfg: vm.cfg}
+				return vmListActionMsg{action: action, cfg: vm.cfg}
 			}
 		case "t":
 			vm := m.displayVM(m.cursor)
@@ -928,6 +932,7 @@ func (m vmListModel) viewHelpDialog() string {
 		{"i", "View VM info"},
 		{"s", "Start VM & connect tunnels"},
 		{"c", "Connect through SSH"},
+		{"C", "Connect in a new window"},
 		{"t", "Copy files to/from VM"},
 		{"a", "Attach disk to VM"},
 		{"d", "Detach disk from VM"},

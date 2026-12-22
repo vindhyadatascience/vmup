@@ -60,7 +60,7 @@ The TUI presents a menu with the following options:
 
 - **Stop Tunnels** - Close SSH tunnels and optionally stop the VM to save costs.
 
-- **SSH Session** - Open an interactive SSH session via IAP. The TUI suspends while SSH is active and resumes on exit.
+- **SSH Session** - Open an interactive SSH session via IAP. The TUI suspends while SSH is active and resumes on exit. It can also open in a new window of Ghostty, iTerm2, WezTerm, kitty or another terminal you have installed.
 
 - **Copy Files** - Transfer files and directories between your machine and a VM over IAP with `gcloud compute scp`, in either direction. For large or repeated transfers, the `transfer-tunnel` command opens an IAP tunnel to the VM's SSH port and prints ready-to-run `scp`, `rsync`, and `sftp` commands, so native tools and VS Code Remote-SSH work too.
 

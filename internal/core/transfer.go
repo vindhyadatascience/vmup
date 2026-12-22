@@ -142,3 +142,13 @@ func SSHCommand(vm string) (*exec.Cmd, error) {
 	}
 	return gcloud.SSHCommand(cfg), nil
 }
+
+// TunnelSSHCommand returns the command that opens a shell on the VM through its
+// transfer tunnel on a local port. It needs a terminal.
+func TunnelSSHCommand(vm, localPort string) (*exec.Cmd, error) {
+	cfg, err := LoadVM(vm)
+	if err != nil {
+		return nil, err
+	}
+	return gcloud.TunnelSSHCommand(cfg, localPort), nil
+}

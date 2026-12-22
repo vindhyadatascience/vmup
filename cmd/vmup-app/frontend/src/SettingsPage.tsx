@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Choice, FormPage, PathButtons, Text, useSubmit } from "./form";
+import { Choice, FormPage, PathButtons, Select, Text, useSubmit } from "./form";
 import type { Go } from "./pages";
 import { App, type DataDirContents, type DataDirPlan, type Settings } from "./service";
 
@@ -9,6 +9,7 @@ export default function SettingsPage({ settings, go }: { settings: Settings; go:
   return (
     <>
       <ImageProject settings={settings} go={go} />
+      <Terminal settings={settings} go={go} />
       <DataDir key={settings.dataDir} settings={settings} go={go} onPlan={setPlan} />
     </>
   );
@@ -34,6 +35,35 @@ function ImageProject({ settings, go }: { settings: Settings; go: Go }) {
         onChange={setProject}
         hint="A Google Cloud project whose images are offered first for a new VM. Leave it empty for the standard public images only."
       />
+    </FormPage>
+  );
+}
+
+function Terminal({ settings, go }: { settings: Settings; go: Go }) {
+  const [terminal, setTerminal] = useState(settings.terminal);
+  const { busy, error, submit } = useSubmit();
+  const installed = settings.terminals ?? [];
+  const known = !settings.terminal || installed.some((t) => t.id === settings.terminal);
+  return (
+    <FormPage
+      title="Terminal"
+      submit="Save"
+      busy={busy}
+      busyText="Saving…"
+      disabled={terminal === settings.terminal}
+      error={error}
+      onBack={() => go({ at: "vms" })}
+      onSubmit={() => submit(App.SetTerminal(terminal), () => {})}
+    >
+      <Select label="Open SSH sessions in" value={terminal} onChange={setTerminal} hint="For sessions outside the app. Only terminals that are installed are listed.">
+        <option value="">Automatic{settings.automaticTerminal && ` (${settings.automaticTerminal})`}</option>
+        {installed.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+        {!known && <option value={settings.terminal}>{settings.terminal} (not installed)</option>}
+      </Select>
     </FormPage>
   );
 }
