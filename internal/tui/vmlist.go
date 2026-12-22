@@ -1,10 +1,9 @@
 package tui
 
 import (
+	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -12,8 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
-	"github.com/vindhyadatascience/vmup/internal/tunnel"
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 type vmEntry struct {
@@ -31,7 +29,7 @@ type vmListModel struct {
 	spinner     spinner.Model
 	flashMsg     string
 	flashIsError bool
-	tunnelMgr    *tunnel.Manager
+	core         *core.Core
 	lastRefreshed time.Time
 	refreshStart  time.Time
 
@@ -91,14 +89,14 @@ func logoTick() tea.Cmd {
 	})
 }
 
-func newVMListModel(tm *tunnel.Manager) vmListModel {
+func newVMListModel(c *core.Core) vmListModel {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
 	return vmListModel{
 		loading:      true,
 		refreshStart: time.Now(),
 		spinner:      s,
-		tunnelMgr:    tm,
+		core:         c,
 		layoutWidth:  114,
 		renderWidth:  114,
 		height:       40,
@@ -106,127 +104,22 @@ func newVMListModel(tm *tunnel.Manager) vmListModel {
 }
 
 func (m vmListModel) Init() tea.Cmd {
-	return tea.Batch(loadVMList, m.spinner.Tick)
+	return tea.Batch(m.load, m.spinner.Tick)
 }
 
-func loadVMList() tea.Msg {
-	// Load all local VM configs (filesystem, fast)
-	names := config.ListProjects()
-	var vmCfgs []config.Config
-	for _, name := range names {
-		tfvarsPath := filepath.Join(config.ProjectDir(name), "terraform.tfvars")
-		cfg, err := config.LoadTFVars(tfvarsPath)
-		if err != nil {
-			continue
-		}
-		vmCfgs = append(vmCfgs, cfg)
-	}
-
-	// Load all local disk configs (filesystem, fast)
-	diskNames := config.ListDisks()
-	var diskCfgs []config.DiskConfig
-	for _, name := range diskNames {
-		tfvarsPath := filepath.Join(config.DiskDir(name), "terraform.tfvars")
-		cfg, err := config.LoadDiskTFVars(tfvarsPath)
-		if err != nil {
-			continue
-		}
-		diskCfgs = append(diskCfgs, cfg)
-	}
-
-	// Collect unique project IDs from both VMs and disks
-	projectSet := make(map[string]bool)
-	for _, cfg := range vmCfgs {
-		projectSet[cfg.ProjectID] = true
-	}
-	for _, cfg := range diskCfgs {
-		projectSet[cfg.ProjectID] = true
-	}
-
-	// Fetch instances and disks per project in parallel
-	type projectData struct {
-		instances map[string]gcloud.InstanceInfo
-		disks     map[string]gcloud.DiskInfo
-	}
-	projectResults := make(map[string]*projectData)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	for project := range projectSet {
-		projectResults[project] = &projectData{}
-		wg.Add(2)
-
-		go func(p string) {
-			defer wg.Done()
-			instances, err := gcloud.FetchInstancesByProject(p)
-			if err != nil {
-				instances = make(map[string]gcloud.InstanceInfo)
-			}
-			mu.Lock()
-			projectResults[p].instances = instances
-			mu.Unlock()
-		}(project)
-
-		go func(p string) {
-			defer wg.Done()
-			disks, err := gcloud.FetchDisksByProject(p)
-			if err != nil {
-				disks = make(map[string]gcloud.DiskInfo)
-			}
-			mu.Lock()
-			projectResults[p].disks = disks
-			mu.Unlock()
-		}(project)
-	}
-	wg.Wait()
-
-	// Build VM entries with statuses from batch results
-	vms := make([]vmEntry, len(vmCfgs))
-	for i, cfg := range vmCfgs {
-		status := "UNKNOWN"
-		if pd, ok := projectResults[cfg.ProjectID]; ok {
-			if info, ok := pd.instances[cfg.VMName]; ok {
-				status = info.Status
-			}
-		}
-		vms[i] = vmEntry{cfg: cfg, status: status}
-	}
-
-	// Cross-reference attached disks to VMs using batch data
-	for _, cfg := range diskCfgs {
-		pd, ok := projectResults[cfg.ProjectID]
-		if !ok {
-			continue
-		}
-		diskInfo, ok := pd.disks[cfg.Name]
-		if !ok {
-			continue
-		}
-		for _, user := range diskInfo.Users {
-			for i := range vms {
-				if user == vms[i].cfg.VMName {
-					sizeGB := cfg.SizeGB
-					if diskInfo.SizeGB != "" {
-						sizeGB = diskInfo.SizeGB
-					}
-					// Get attachment mode from instance data
-					mode := "rw"
-					if instPD, ok := projectResults[cfg.ProjectID]; ok {
-						if instInfo, ok := instPD.instances[user]; ok {
-							for _, ad := range instInfo.Disks {
-								if ad.DiskName == cfg.Name && ad.Mode == "READ_ONLY" {
-									mode = "ro"
-								}
-							}
-						}
-					}
-					vms[i].attachedDisks = append(vms[i].attachedDisks, fmt.Sprintf("%s (%s GB, %s)", cfg.Name, sizeGB, mode))
-					vms[i].attachedDiskCfg = append(vms[i].attachedDiskCfg, cfg)
-				}
-			}
+// load fetches the VM list; it is a tea.Cmd.
+func (m vmListModel) load() tea.Msg {
+	// Without a cancellable context there is no error to report: a project that
+	// cannot be read shows as UNKNOWN.
+	listed, _ := m.core.ListVMs(context.Background())
+	vms := make([]vmEntry, len(listed))
+	for i, vm := range listed {
+		vms[i] = vmEntry{cfg: vm.Config, status: vm.Status}
+		for _, d := range vm.Disks {
+			vms[i].attachedDisks = append(vms[i].attachedDisks, fmt.Sprintf("%s (%s GB, %s)", d.Config.Name, d.SizeGB, d.Mode))
+			vms[i].attachedDiskCfg = append(vms[i].attachedDiskCfg, d.Config)
 		}
 	}
-
 	return vmListLoadedMsg{vms: vms}
 }
 
@@ -548,7 +441,7 @@ func (m vmListModel) Update(msg tea.Msg) (vmListModel, tea.Cmd) {
 			case "r":
 				m.loading = true
 				m.refreshStart = time.Now()
-				return m, tea.Batch(loadVMList, m.spinner.Tick)
+				return m, tea.Batch(m.load, m.spinner.Tick)
 			case "q", "ctrl+c":
 				return m, tea.Quit
 			}
@@ -642,7 +535,7 @@ func (m vmListModel) Update(msg tea.Msg) (vmListModel, tea.Cmd) {
 		case "r":
 			m.loading = true
 			m.refreshStart = time.Now()
-			return m, tea.Batch(loadVMList, m.spinner.Tick)
+			return m, tea.Batch(m.load, m.spinner.Tick)
 		case "?":
 			m.showHelp = true
 			return m, nil
@@ -698,13 +591,14 @@ func statusColorStyle(status string, base lipgloss.Style) lipgloss.Style {
 
 func (m vmListModel) statusText(vm vmEntry) string {
 	s := vm.status
-	if m.tunnelMgr != nil && vm.status == "RUNNING" {
-		if port := m.tunnelMgr.TransferTunnelPort(vm.cfg.VMName); port != "" {
+	if m.core != nil && vm.status == "RUNNING" {
+		pids := m.core.Tunnels.ActivePIDsForVM(vm.cfg.VMName)
+		count := len(pids)
+		if port, _ := transferTunnelEntry(pids); port != "" {
 			// Surface transfer tunnels distinctly — they are task-scoped and
 			// meant to be closed, unlike long-lived service tunnels.
-			count := m.tunnelMgr.TunnelCount(vm.cfg.VMName)
 			s = fmt.Sprintf("%s (%d tunnels, transfer :%s)", vm.status, count, port)
-		} else if count := m.tunnelMgr.TunnelCount(vm.cfg.VMName); count == 1 {
+		} else if count == 1 {
 			s = fmt.Sprintf("%s (1 tunnel)", vm.status)
 		} else if count > 1 {
 			s = fmt.Sprintf("%s (%d tunnels)", vm.status, count)
@@ -918,8 +812,8 @@ func (m vmListModel) viewTable() string {
 			detail("Data Disks:", strings.Join(vm.attachedDisks, ", "))
 		}
 
-		if m.tunnelMgr != nil {
-			pids := m.tunnelMgr.ActivePIDsForVM(vm.cfg.VMName)
+		if m.core != nil {
+			pids := m.core.Tunnels.ActivePIDsForVM(vm.cfg.VMName)
 			for _, pp := range vm.cfg.PortMappings() {
 				key := fmt.Sprintf("%s:%s", pp.Local, pp.Remote)
 				if pid, ok := pids[key]; ok {
@@ -995,8 +889,8 @@ func (m vmListModel) viewCards() string {
 		}
 
 		// Active tunnels
-		if m.tunnelMgr != nil {
-			pids := m.tunnelMgr.ActivePIDsForVM(vm.cfg.VMName)
+		if m.core != nil {
+			pids := m.core.Tunnels.ActivePIDsForVM(vm.cfg.VMName)
 			for _, pp := range vm.cfg.PortMappings() {
 				key := fmt.Sprintf("%s:%s", pp.Local, pp.Remote)
 				if _, ok := pids[key]; ok {

@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
+	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/tui"
 )
 
@@ -29,16 +29,16 @@ func main() {
 		}
 	}
 
-	if !gcloud.IsInstalled() {
-		fmt.Fprintln(os.Stderr, "Error: gcloud CLI is required but not found in PATH.")
-		fmt.Fprintln(os.Stderr, "Install it from: https://cloud.google.com/sdk/docs/install")
+	c := core.New("tui")
+	if err := c.CheckGCloud(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 
 	// Share the build version with the TUI so the title bar matches --version.
 	tui.Version = version
 
-	app := tui.NewApp(embeddedMainTF, embeddedDiskTF, embeddedDiskDeletableTF)
+	app := tui.NewApp(c)
 
 	p := tea.NewProgram(app, tea.WithAltScreen())
 	app.SetProgram(p)
