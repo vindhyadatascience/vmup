@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Commands for scripts: `vmup status`, `vm`, `tunnel`, `disk`, `transfer`,
+  `settings` and `doctor`. All take `--json` and `--help` and have stable exit
+  codes. The ones that cost money or destroy something ask for confirmation, or
+  need `--yes` when not run on a terminal. Plain `vmup` still opens the
+  interactive interface; an unknown argument is now an error instead of opening
+  it too.
+- `vmup mcp` lets Claude and other AI assistants drive vmup over the Model
+  Context Protocol: list, create, start, stop and destroy VMs, open tunnels,
+  manage data disks and copy files. Whatever costs money or destroys something
+  returns a dry run first and needs an explicit confirmation.
+  `vmup mcp install` prints the setup for Claude Desktop, Claude Code, Codex CLI
+  and Gemini CLI, or writes it with `--write`.
+- A desktop app, for now only built from source, that does what the interactive
+  interface does: create, edit, start, stop and destroy VMs, open tunnels in the
+  browser, manage data disks, copy files with a progress bar, and change the
+  settings. It shows the plan before it creates or changes anything, helps with
+  the Google Cloud logins, and has a menu bar (tray) icon for the running VMs.
+
 ### Changed
 - Several vmup processes can now run side by side. Creating, updating or
   destroying a VM holds a per-VM lock and fails at once, naming the holder, if

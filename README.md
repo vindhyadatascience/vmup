@@ -66,6 +66,59 @@ The TUI presents a menu with the following options:
 
 - **Destroy VM** - Tear down all resources with `terraform destroy` and clean up the project directory.
 
+### Command line
+
+For scripts and one-off tasks, vmup also has commands:
+
+```bash
+vmup status                                    # VMs, tunnels and data disks
+vmup vm create analysis --image debian-12      # also: vm list, status, start, stop, destroy
+vmup tunnel start analysis                     # also: tunnel list, stop
+vmup disk attach reference-data analysis       # also: disk list, create, import, resize, detach, delete
+vmup transfer up analysis ./data '~/data'      # also: transfer down
+vmup settings get                              # also: settings set
+vmup doctor                                    # check prerequisites
+```
+
+Every command takes `--json` and `--help`. Commands that cost money or destroy something ask first, and need `--yes` when there is no terminal to ask on. Exit codes: 0 success, 1 error, 2 invalid command line, 3 not confirmed, 4 busy. See the [command line reference](docs/reference/cli.md).
+
+## Desktop app
+
+`cmd/vmup-app` is a desktop app that does everything the TUI does, in a window: create, edit, start, stop and destroy VMs, open their tunnels in the browser, manage data disks, copy files to and from a VM, and change the settings. A menu bar (tray) icon shows the running VMs. The app shows what it is about to create or change before it does so. It walks you through installing and logging in to `gcloud`. VMs, disks, settings and tunnels are shared with the terminal programs, so you can switch between them at any time.
+
+There is no download yet. To run it from source you need, besides Go and `gcloud`:
+
+- [Node.js](https://nodejs.org/) 22 or newer
+- The Wails CLI, in the version `go.mod` names:
+
+  ```bash
+  go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+  ```
+
+- macOS: the Xcode command line tools (`xcode-select --install`). Linux: a C compiler and the GTK 4 and WebKitGTK 6.0 development packages (`libgtk-4-dev libwebkitgtk-6.0-dev` on Debian and Ubuntu).
+
+Then, in `cmd/vmup-app`:
+
+```bash
+wails3 task run        # build and start it
+wails3 task dev        # the same, rebuilding on changes
+wails3 task package    # macOS: bin/vmup.app, to copy to /Applications
+```
+
+Closing the window leaves the app in the menu bar; quit it from there. After changing `internal/desktop`, run `wails3 task bindings` and commit the result.
+
+On Linux, plain `go build ./...` leaves the app's user interface out, so that it works without GTK. The tasks above add the build tag `desktop`, which includes it.
+
+## Use it from Claude and other AI assistants
+
+`vmup mcp` is an MCP server, so an assistant on your own subscription can manage your VMs. Set one up with:
+
+```bash
+vmup mcp install claude-code --write   # or claude-desktop, codex, gemini
+```
+
+Without `--write` it prints what to add yourself. Whatever costs money or destroys something returns a dry run first. See [Use vmup from Claude and other AI assistants](docs/usage/ai-assistants.md).
+
 ## How It Works
 
 - Project state is stored in `~/.vmup/projects/<vm-name>/` (terraform.tfvars, .terraform/, terraform.tfstate)

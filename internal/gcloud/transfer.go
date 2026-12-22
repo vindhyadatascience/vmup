@@ -3,6 +3,7 @@ package gcloud
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,11 @@ type TransferSpec struct {
 	Remote    string // path on the VM
 	Recurse   bool   // required when either side is a directory
 	Compress  bool
+
+	// Progress has scp draw its progress meter, which it only does on a
+	// terminal, so it gets one of its own; not available on Windows. ssh must
+	// then not stop to ask for a passphrase, which nobody would see.
+	Progress bool
 }
 
 // SCPCommand builds a `gcloud compute scp --tunnel-through-iap` invocation.
@@ -58,6 +64,10 @@ func SCPCommand(ctx context.Context, cfg config.Config, spec TransferSpec) *exec
 		args = append(args, "--compress")
 	}
 
+	if spec.Progress {
+		args = append(args, "--scp-flag=-oBatchMode=yes")
+	}
+
 	if spec.Direction == Upload {
 		args = append(args, config.CanonicalPath(spec.Local), remote)
 	} else {
@@ -65,6 +75,18 @@ func SCPCommand(ctx context.Context, cfg config.Config, spec TransferSpec) *exec
 	}
 
 	return command(ctx, args...)
+}
+
+// RunSCP runs a transfer, sending its output to out.
+func RunSCP(ctx context.Context, cfg config.Config, spec TransferSpec, out io.Writer) error {
+	cmd := SCPCommand(ctx, cfg, spec)
+	if spec.Progress {
+		if ran, err := runOnTerminal(cmd, out); ran {
+			return err
+		}
+	}
+	cmd.Stdout, cmd.Stderr = out, out
+	return cmd.Run()
 }
 
 // DescribeTransfer renders a one-line summary of a transfer, used as the first

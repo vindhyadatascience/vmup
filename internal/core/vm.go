@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -285,6 +286,25 @@ func planVM(cfg config.Config) (VMPlan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// CheckPortMapping returns *InvalidConfigError unless mapping is a list of ports
+// as config.Config.PortMapping has it: "8787:8787,8888:80", or empty.
+func CheckPortMapping(mapping string) error {
+	valid := func(s string) bool {
+		n, err := strconv.ParseUint(s, 10, 16)
+		return err == nil && n > 0
+	}
+	if mapping == "" {
+		return nil
+	}
+	for _, pair := range strings.Split(mapping, ",") {
+		local, remote, _ := strings.Cut(strings.TrimSpace(pair), ":")
+		if !valid(local) || !valid(remote) {
+			return &InvalidConfigError{Field: "ports", Reason: fmt.Sprintf("%q is not LOCAL:REMOTE, for example 8787:8787", pair)}
+		}
+	}
+	return nil
 }
 
 // ApplyResult is the outcome of ApplyVM.
