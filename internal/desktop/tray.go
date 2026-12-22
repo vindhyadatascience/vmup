@@ -67,7 +67,7 @@ func (a *App) trayVM(st State, vm VM) []TrayItem {
 		items = append(items, TrayItem{Label: "Open Tunnels", Click: func() { _, _ = a.StartTunnels(vm.Name) }})
 	}
 	if vm.State == VMRunning {
-		items = append(items, TrayItem{Label: "Stop VM", Click: func() { _, _ = a.QuickStopVM(vm.Name) }})
+		items = append(items, TrayItem{Label: "Stop VM…", Click: func() { _, _ = a.StopVM(vm.Name) }})
 	}
 	return items
 }

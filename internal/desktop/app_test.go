@@ -521,14 +521,30 @@ func TestTrayMenu(t *testing.T) {
 	for _, it := range menu[2].Items {
 		rows = append(rows, it.Label)
 	}
-	if want := []string{"Running, e2-small", "Open localhost:8787", "", "Close Tunnels", "Stop VM"}; !slices.Equal(rows, want) {
+	if want := []string{"Running, e2-small", "Open localhost:8787", "", "Close Tunnels", "Stop VM…"}; !slices.Equal(rows, want) {
 		t.Errorf("rows %q", rows)
 	}
 	if !SameTray(menu, e.TrayMenu(st)) {
 		t.Error("the same menu looks different")
 	}
 
-	menu[2].Items[4].Click() // stops without asking
+	// Stopping brings up the window's question, and no leaves the VM alone.
+	stop := menu[2].Items[4].Click
+	stop()
+	q := e.question()
+	if q.Title != "Stop a?" || q.Confirm != "Stop VM" {
+		t.Errorf("question %+v", q)
+	}
+	e.Answer(q.ID, false)
+	st = e.wait("the stop to be declined", func(st State) bool { return st.Question == nil && st.Ops[0].Ended != 0 })
+	if vm := find(st, "a"); st.Ops[0].Status != OpCancelled || vm.State != VMRunning || vm.tunnelsUp() != 1 {
+		t.Errorf("after no: op %+v, VM %+v", st.Ops[0], vm)
+	}
+	if n := e.shown.Load(); n != 1 {
+		t.Errorf("window shown %d times for the question", n)
+	}
+	stop()
+	e.Answer(e.question().ID, true)
 	st = e.wait("a to stop", func(st State) bool { return find(st, "a").State == VMStopped && st.Ops[0].Ended != 0 })
 	after := e.TrayMenu(st)
 	if len(after) != 1 || after[0].Label != "0 VMs running, 0 tunnels open" || SameTray(menu, after) {

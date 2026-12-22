@@ -276,15 +276,6 @@ func (a *App) StopVM(name string) (int, error) {
 	})
 }
 
-// QuickStopVM is StopVM without the question, for the tray menu.
-//
-//wails:ignore
-func (a *App) QuickStopVM(name string) (int, error) {
-	return a.start(target{vm: name}, "Stop "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
-		return c.StopVM(ctx, name)
-	})
-}
-
 const stopAllTitle = "Stop all VMs"
 
 // StopAll asks first, then closes all tunnels and stops all running VMs.
