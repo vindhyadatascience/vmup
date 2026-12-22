@@ -98,43 +98,50 @@ func loadVMs() []config.Config {
 	return cfgs
 }
 
-// describe looks up the VMs' state with two requests per project, however many
-// VMs it has.
-func (c *Core) describe(ctx context.Context, cfgs []config.Config) ([]VM, error) {
-	type project struct {
-		instances    map[string]gcloud.InstanceInfo
-		instancesErr error
-		disks        map[string]gcloud.DiskInfo
-	}
+// project is what a Google Cloud project holds, by name.
+type project struct {
+	instances    map[string]gcloud.InstanceInfo
+	instancesErr error
+	disks        map[string]gcloud.DiskInfo
+	disksErr     error
+}
+
+// readProjects reads each project in ids, which may repeat, once.
+func (c *Core) readProjects(ctx context.Context, ids []string) (map[string]*project, error) {
 	projects := make(map[string]*project)
 	var wg sync.WaitGroup
-	for _, cfg := range cfgs {
-		if projects[cfg.ProjectID] != nil {
+	for _, id := range ids {
+		if projects[id] != nil {
 			continue
 		}
 		p := &project{}
-		projects[cfg.ProjectID] = p
+		projects[id] = p
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			p.instances, p.instancesErr = c.GCloud.Instances(ctx, cfg.ProjectID)
+			p.instances, p.instancesErr = c.GCloud.Instances(ctx, id)
 		}()
 		go func() {
 			defer wg.Done()
-			p.disks, _ = c.GCloud.Disks(ctx, cfg.ProjectID)
+			p.disks, p.disksErr = c.GCloud.Disks(ctx, id)
 		}()
 	}
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
+	return projects, ctx.Err()
+}
+
+// describe looks up the VMs' state with two requests per project, however many
+// VMs it has.
+func (c *Core) describe(ctx context.Context, cfgs []config.Config) ([]VM, error) {
+	ids := make([]string, len(cfgs))
+	for i, cfg := range cfgs {
+		ids[i] = cfg.ProjectID
+	}
+	projects, err := c.readProjects(ctx, ids)
+	if err != nil {
 		return nil, err
 	}
-
-	var diskCfgs []config.DiskConfig
-	for _, name := range config.ListDisks() {
-		if d, err := config.LoadDiskTFVars(filepath.Join(config.DiskDir(name), "terraform.tfvars")); err == nil {
-			diskCfgs = append(diskCfgs, d)
-		}
-	}
+	diskCfgs := loadDisks()
 
 	vms := make([]VM, len(cfgs))
 	for i, cfg := range cfgs {
@@ -329,7 +336,7 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 		// The ports may change, and the VM may restart.
 		c.Tunnels.StopAll(name)
 	}
-	if err := c.checkAuth(ctx, name); err != nil {
+	if err := c.checkAuth(ctx, func(text string) { c.step(name, text) }); err != nil {
 		return res, err
 	}
 
@@ -351,7 +358,7 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 	}
 	c.step(name, "Terraform: "+execPath)
 
-	err = c.withTerraform(name, dir, execPath, func(ws Workspace) error {
+	err = c.withTerraform(Output{VM: name}, dir, execPath, func(ws Workspace) error {
 		c.step(name, "Running terraform init...")
 		if err := ws.Init(ctx); err != nil {
 			return &TerraformError{Step: "init", Err: err}
@@ -386,10 +393,12 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 	return res, err
 }
 
-// withTerraform opens dir and runs fn, passing terraform's output to Events.
-func (c *Core) withTerraform(vm, dir, execPath string, fn func(Workspace) error) error {
+// withTerraform opens dir and runs fn, passing terraform's output to Events in
+// copies of event.
+func (c *Core) withTerraform(event Output, dir, execPath string, fn func(Workspace) error) error {
 	out := NewLineWriter(func(line string, replace bool) {
-		c.emit(Output{VM: vm, Line: line, Replace: replace})
+		event.Line, event.Replace = line, replace
+		c.emit(event)
 	})
 	defer out.Flush()
 	ws, err := c.Terraform.Open(dir, execPath, out)
@@ -511,7 +520,7 @@ func (c *Core) DestroyVM(ctx context.Context, name string) error {
 	}
 
 	c.Tunnels.StopAll(name)
-	if err := c.checkAuth(ctx, name); err != nil {
+	if err := c.checkAuth(ctx, func(text string) { c.step(name, text) }); err != nil {
 		return err
 	}
 	execPath, err := c.InstallTerraform(ctx)
@@ -519,7 +528,7 @@ func (c *Core) DestroyVM(ctx context.Context, name string) error {
 		return err
 	}
 	dir := config.ProjectDir(name)
-	err = c.withTerraform(name, dir, execPath, func(ws Workspace) error {
+	err = c.withTerraform(Output{VM: name}, dir, execPath, func(ws Workspace) error {
 		c.step(name, "Running terraform destroy...")
 		if err := ws.Init(ctx); err != nil {
 			return &TerraformError{Step: "init", Err: err}

@@ -7,19 +7,20 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 type statusModel struct {
 	cfg           config.Config
-	tunnelPIDs    map[string]int
+	tunnels       []core.Tunnel
 	attachedDisks []string
 	message       string
 }
 
-func newStatusModel(cfg config.Config, tunnelPIDs map[string]int, attachedDisks []string, message string) statusModel {
+func newStatusModel(cfg config.Config, tunnels []core.Tunnel, attachedDisks []string, message string) statusModel {
 	return statusModel{
 		cfg:           cfg,
-		tunnelPIDs:    tunnelPIDs,
+		tunnels:       tunnels,
 		attachedDisks: attachedDisks,
 		message:       message,
 	}
@@ -71,17 +72,16 @@ func (m statusModel) View() string {
 		row("Data Disks:", strings.Join(m.attachedDisks, ", "))
 	}
 
-	if len(m.tunnelPIDs) > 0 {
+	if len(m.tunnels) > 0 {
 		b.WriteString("\n")
 		b.WriteString(infoStyle.Render("Active Tunnels:"))
 		b.WriteString("\n")
 		for _, pp := range m.cfg.PortMappings() {
-			key := fmt.Sprintf("%s:%s", pp.Local, pp.Remote)
-			if pid, ok := m.tunnelPIDs[key]; ok {
+			if pid := tunnelPID(m.tunnels, pp); pid != 0 {
 				b.WriteString(fmt.Sprintf("  http://localhost:%s (PID %d)\n", pp.Local, pid))
 			}
 		}
-		if port, pid := transferTunnelEntry(m.tunnelPIDs); port != "" {
+		if port, pid := transferTunnelEntry(m.tunnels); port != "" {
 			b.WriteString(fmt.Sprintf("  localhost:%s \u2192 %s:22  (transfer, PID %d)\n", port, m.cfg.VMName, pid))
 		}
 	} else if len(m.cfg.PortMappings()) > 0 {

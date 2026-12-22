@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   destroying a VM holds a per-VM lock and fails at once, naming the holder, if
   another vmup is already changing that VM. Refreshing the list picks up tunnels
   other vmup processes started.
+  Data disks have a lock of their own.
+- Creating a data disk under a name vmup already manages, and deleting one that
+  is still attached to a VM, are refused before Terraform runs.
+
+### Fixed
+- Attaching a disk no longer formats it when the check for an existing
+  filesystem fails, for example because the connection dropped. The disk stays
+  attached and unmounted instead.
+- When a disk operation needed a login first, vmup ran it afterwards with the
+  settings of the disk selected in the list rather than the ones just entered.
 
 ## [1.9.0] - 2026-08-27
 

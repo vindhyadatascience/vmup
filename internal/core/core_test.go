@@ -19,6 +19,7 @@ import (
 )
 
 type fakeGCloud struct {
+	Catalog                // panics if used
 	mu                     sync.Mutex
 	missing, noAuth, noADC bool
 	status                 map[string]string // by VM name
@@ -28,6 +29,11 @@ type fakeGCloud struct {
 	stopErr                map[string]error
 	sshErr                 error
 	calls                  []string
+
+	diskErr error  // from Disk
+	blank   bool   // disks have no filesystem
+	fsErr   error  // from HasFilesystem
+	failOn  string // the disk or copy call that fails
 }
 
 func (g *fakeGCloud) call(s string) {

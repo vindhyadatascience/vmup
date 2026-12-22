@@ -2,7 +2,10 @@ package core
 
 import (
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/vindhyadatascience/vmup/internal/config"
 )
 
 // NotInstalledError means the gcloud CLI is missing.
@@ -35,12 +38,42 @@ func (e *AuthError) Error() string {
 	return fmt.Sprintf("not logged in to Google Cloud: run '%s'", e.Command())
 }
 
-// NotFoundError means vmup does not manage a VM of that name.
-type NotFoundError struct{ VM string }
+// NotFoundError means vmup does not manage a VM, or a disk, of that name. Where
+// is set if it is Google Cloud that has no such disk.
+type NotFoundError struct {
+	VM    string
+	Disk  string
+	Where string
+}
 
-func (e *NotFoundError) Error() string { return fmt.Sprintf("no VM named %q", e.VM) }
+func (e *NotFoundError) Error() string {
+	switch {
+	case e.Where != "":
+		return fmt.Sprintf("disk '%s' not found in %s", e.Disk, e.Where)
+	case e.Disk != "":
+		return fmt.Sprintf("no disk named %q", e.Disk)
+	}
+	return fmt.Sprintf("no VM named %q", e.VM)
+}
 
-// InvalidConfigError means a VM configuration cannot be applied as it is.
+// DiskExistsError means vmup already manages a disk of that name.
+type DiskExistsError struct{ Config config.DiskConfig }
+
+func (e *DiskExistsError) Error() string {
+	return fmt.Sprintf("vmup already manages a disk '%s', in %s", e.Config.Name, diskWhere(e.Config))
+}
+
+// DiskAttachedError means the disk has to be detached first.
+type DiskAttachedError struct {
+	Disk string
+	VMs  []string
+}
+
+func (e *DiskAttachedError) Error() string {
+	return fmt.Sprintf("disk '%s' is attached to %s: detach it first", e.Disk, strings.Join(e.VMs, ", "))
+}
+
+// InvalidConfigError means a configuration or option cannot be used as it is.
 type InvalidConfigError struct{ Field, Reason string }
 
 func (e *InvalidConfigError) Error() string { return fmt.Sprintf("invalid %s: %s", e.Field, e.Reason) }
@@ -49,13 +82,18 @@ func (e *InvalidConfigError) Error() string { return fmt.Sprintf("invalid %s: %s
 type DeclinedError struct {
 	Action Action
 	VM     string
+	Disk   string
 }
 
 func (e *DeclinedError) Error() string {
-	if e.VM == "" {
+	name := e.VM
+	if e.Disk != "" {
+		name = e.Disk
+	}
+	if name == "" {
 		return fmt.Sprintf("%s not confirmed; nothing was changed", e.Action)
 	}
-	return fmt.Sprintf("%s %s not confirmed; nothing was changed", e.Action, e.VM)
+	return fmt.Sprintf("%s %s not confirmed; nothing was changed", e.Action, name)
 }
 
 // Holder says who holds a lock.
@@ -66,9 +104,9 @@ type Holder struct {
 	Since    time.Time `json:"since"`
 }
 
-// BusyError means another operation is changing the same VM.
+// BusyError means another operation is changing the same VM or disk.
 type BusyError struct {
-	Resource string // e.g. "VM my-vm"
+	Resource string // "VM my-vm" or "disk my-disk"
 	Holder   Holder // zero if the holder could not be read
 }
 
@@ -98,7 +136,7 @@ func (e *SSHError) Unwrap() error { return e.Err }
 
 // TerraformError means a terraform step failed. Its output went to Events.
 type TerraformError struct {
-	Step string // "init", "apply" or "destroy"
+	Step string // "init", "apply", "import" or "destroy"
 	Err  error
 }
 
