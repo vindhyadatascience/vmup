@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Commands for scripts: `vmup status`, `vm`, `tunnel`, `disk`, `transfer`,
+  `settings` and `doctor`. All take `--json` and `--help` and have stable exit
+  codes. The ones that cost money or destroy something ask for confirmation, or
+  need `--yes` when not run on a terminal. Plain `vmup` still opens the
+  interactive interface; an unknown argument is now an error instead of opening
+  it too.
+
 ### Changed
 - Several vmup processes can now run side by side. Creating, updating or
   destroying a VM holds a per-VM lock and fails at once, naming the holder, if

@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/vindhyadatascience/vmup/internal/cli"
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/tui"
 )
@@ -20,12 +21,8 @@ func main() {
 		case "--version", "-v", "version":
 			fmt.Printf("vmup %s\n", version)
 			return
-		case "--help", "-h", "help":
-			fmt.Println("vmup — a TUI for launching and managing GCP compute instances")
-			fmt.Println("\nUsage:")
-			fmt.Println("  vmup            Launch the interactive TUI")
-			fmt.Println("  vmup --version  Print the version and exit")
-			return
+		default:
+			os.Exit(cli.Main(os.Args[1:]))
 		}
 	}
 
