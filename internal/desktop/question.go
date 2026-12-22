@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/vindhyadatascience/vmup/internal/core"
 )
@@ -108,8 +109,8 @@ func (a *App) Answer(id int, yes bool) {
 	}
 }
 
-// ConfirmQuit reports whether the program may quit now. If operations are
-// running it returns false and asks the user; on yes it calls Hooks.Quit, and
+// ConfirmQuit reports whether the program may quit now. If operations or
+// terminals are running it returns false and asks the user; on yes it calls Hooks.Quit, and
 // ConfirmQuit then returns true.
 //
 //wails:ignore
@@ -125,7 +126,16 @@ func (a *App) ConfirmQuit() bool {
 			running = o.Title
 		}
 	}
-	if running == "" {
+	var text []string
+	if running != "" {
+		text = append(text, "“"+running+"” is still running and will be cancelled.")
+	}
+	if n := a.runningTerminals(); n == 1 {
+		text = append(text, "A terminal is still open and will be closed, with what is running in it.")
+	} else if n > 1 {
+		text = append(text, fmt.Sprintf("%d terminals are still open and will be closed, with what is running in them.", n))
+	}
+	if len(text) == 0 {
 		return true
 	}
 	if a.askingQuit {
@@ -137,7 +147,7 @@ func (a *App) ConfirmQuit() bool {
 		defer a.wg.Done()
 		yes := a.ask(a.ctx, Question{
 			Title:   "Quit vmup?",
-			Text:    "“" + running + "” is still running and will be cancelled. Open tunnels stay open.",
+			Text:    strings.Join(append(text, "Open tunnels stay open."), " "),
 			Confirm: "Quit",
 		})
 		a.mu.Lock()

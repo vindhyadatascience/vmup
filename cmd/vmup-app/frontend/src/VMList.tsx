@@ -3,6 +3,7 @@ import { matches } from "./filter";
 import Menu from "./Menu";
 import { openIn } from "./openIn";
 import type { Go } from "./pages";
+import { openTerminal } from "./Terminals";
 import { App, runningOp, type Port, type Run, type State, type VM } from "./service";
 
 export default function VMList({ state, run, go }: { state: State; run: Run; go: Go }) {
@@ -137,14 +138,14 @@ function Actions({ vm, state, run, go }: { vm: VM; state: State; run: Run; go: G
           Start
         </button>
       )}
+      {vm.state === "running" && <button onClick={() => openTerminal(App.OpenVMTerminal(vm.name), run, go)}>Terminal</button>}
       {vm.state === "running" && <button onClick={() => run(App.StopVM(vm.name))}>Stop…</button>}
       <Menu
         label="More"
         name={vm.name}
         items={[
           { label: "Details", onClick: () => go({ at: "vm-info", vm: vm.name }) },
-          vm.state === "running" && { label: "Open Terminal (SSH)", onClick: () => run(App.OpenSSH(vm.name, "")) },
-          vm.state === "running" && { label: "Open in", items: openIn(vm.name, state.settings, run) },
+          vm.state === "running" && { label: "Open in Another Terminal", items: openIn(vm.name, state.settings, run) },
           vm.state === "running" && {
             label: "Open Shell through Tunnel",
             onClick: () => run(App.OpenTunnelShell(vm.name, "")),

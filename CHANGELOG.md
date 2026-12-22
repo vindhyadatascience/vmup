@@ -23,12 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A desktop app, for now only built from source, that does what the interactive
   interface does: create, edit, start, stop and destroy VMs, open tunnels in the
   browser, manage data disks, copy files with a progress bar, and change the
-  settings. It shows the plan before it creates or changes anything, helps with
+  settings. It has terminals of its own, over SSH on a VM or on this computer. It shows the plan before it creates or changes anything, helps with
   the Google Cloud logins, and has a menu bar (tray) icon for the running VMs.
 - Open SSH sessions in the terminal of your choice: Ghostty, iTerm2, Terminal,
   WezTerm, kitty, Alacritty or Warp on macOS; Ghostty, GNOME Terminal, Ptyxis,
   Konsole and others on Linux; Windows Terminal, PowerShell, WezTerm or Alacritty
-  on Windows. The desktop app lists the installed ones under **Open in**,
+  on Windows. The desktop app lists them under **Open in Another Terminal**,
   `vmup ssh NAME --in TERMINAL` opens one from the command line, and `C` in the
   interactive interface opens the preferred one, which is a new setting.
   `vmup ssh NAME` opens a shell in the current terminal.

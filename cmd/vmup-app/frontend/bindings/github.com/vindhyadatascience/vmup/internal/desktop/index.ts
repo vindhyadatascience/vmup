@@ -35,6 +35,7 @@ export type {
     Question,
     Settings,
     State,
+    Terminal,
     VM,
     VMConfig,
     VMInfo,

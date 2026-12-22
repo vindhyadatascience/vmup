@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/vindhyadatascience/vmup/internal/desktop"
+	"github.com/vindhyadatascience/vmup/internal/pty"
 )
 
 // server is a running server build over the pretend cloud.
@@ -185,6 +186,32 @@ func TestServerBuild(t *testing.T) {
 	}
 	if len(st.Disks) != 2 {
 		t.Errorf("disks %+v", st.Disks)
+	}
+
+	if runtime.GOOS != "windows" {
+		// What a terminal shows comes with attaching to it and as events.
+		var id int
+		s.invoke("OpenVMTerminal", &id, "analysis")
+		var replay pty.Replay
+		s.invoke("AttachTerminal", &replay, id)
+		s.invoke("TypeInTerminal", nil, id, "echo $((6*7))x\r")
+		shown := replay.Data
+		for !bytes.Contains(shown, []byte("42x")) {
+			var event struct {
+				Name string          `json:"name"`
+				Data json.RawMessage `json:"data"`
+			}
+			if err := wsjson.Read(ctx, ws, &event); err != nil {
+				t.Fatalf("waiting for the terminal: %v; it shows %q", err, shown)
+			}
+			if event.Name == desktop.EventTerm {
+				var out pty.Output
+				if err := json.Unmarshal(event.Data, &out); err != nil {
+					t.Fatal(err)
+				}
+				shown = append(shown, out.Data...)
+			}
+		}
 	}
 
 	s.invoke("StopVM", nil, "analysis")

@@ -56,9 +56,9 @@ vmup can also open the session in a new window of a terminal program you have
 installed:
 
 - In the TUI, press ++shift+c++ to use your preferred terminal.
-- In the desktop app, **More → Open Terminal (SSH)** uses the preferred terminal,
-  and **More → Open in** lists all of them. **Open Shell through Tunnel** connects
-  with plain `ssh` through a [transfer tunnel](#using-scp-rsync-and-sftp-directly).
+- In the desktop app, **More → Open in Another Terminal** lists them, the preferred
+  one first. (**Terminal** opens the session in the app itself.) **More → Open Shell
+  through Tunnel** uses the preferred terminal, and connects with plain `ssh` through a [transfer tunnel](#using-scp-rsync-and-sftp-directly).
 - On the command line, use `vmup ssh NAME --in ghostty`, or `--in preferred`.
 
 These are supported, by the name `--in` and the [settings](settings.md#terminal) take:

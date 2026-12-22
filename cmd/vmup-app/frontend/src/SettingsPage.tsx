@@ -55,7 +55,7 @@ function Terminal({ settings, go }: { settings: Settings; go: Go }) {
       onBack={() => go({ at: "vms" })}
       onSubmit={() => submit(App.SetTerminal(terminal), () => {})}
     >
-      <Select label="Open SSH sessions in" value={terminal} onChange={setTerminal} hint="Only terminals that are installed are listed.">
+      <Select label="Open SSH sessions in" value={terminal} onChange={setTerminal} hint="For sessions outside the app. Only terminals that are installed are listed.">
         <option value="">Automatic{settings.automaticTerminal && ` (${settings.automaticTerminal})`}</option>
         {installed.map((t) => (
           <option key={t.id} value={t.id}>

@@ -476,9 +476,34 @@ export interface State {
     "ops": Op[] | null;
 
     /**
+     * Terminals are those in the app, oldest first.
+     */
+    "terminals": Terminal[] | null;
+
+    /**
      * waiting for Answer, or null
      */
     "question": Question | null;
+}
+
+/**
+ * Terminal is a terminal in the app. It stays after its program has ended, until
+ * it is closed.
+ */
+export interface Terminal {
+    "id": number;
+    "title": string;
+
+    /**
+     * empty for a shell on this computer
+     */
+    "vm"?: string;
+    "running": boolean;
+
+    /**
+     * once it is not
+     */
+    "exitCode": number;
 }
 
 /**

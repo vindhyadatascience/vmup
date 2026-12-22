@@ -24,7 +24,8 @@ port. Ctrl-C stops it. Reload the page after a restart.
 
 **Without `VMUP_FAKE_CLOUD` this is the real thing:** creating costs money and
 destroying destroys. It listens on localhost only; leave it that way, since
-whoever can reach the port controls your VMs.
+whoever can reach the port controls your VMs and, through the terminals, your
+computer. That goes for the pretend cloud too.
 
 ### The pretend cloud
 
@@ -41,7 +42,10 @@ Creating, starting, attaching or copying something whose name begins with `fail`
 fails. `VMUP_FAKE_CLOUD=logged-out` begins without the Google Cloud logins, to see
 the setup page; logging in there always works.
 
-Links to tunnels and SSH terminals are only written to the log. The data directory
+A terminal on this computer is real: what you type there is run, in the temporary
+home directory. One on a VM is only another such shell.
+
+Links to tunnels and terminals outside of the app are only written to the log. The data directory
 can only be moved within the temporary home directory.
 
 ### Driving it
@@ -52,6 +56,9 @@ can only be moved within the temporary home directory.
   they do not block automation. Destroying a VM or deleting a disk needs its name
   typed first.
 - There are no buttons for picking files; type the path.
+- Terminals are drawn on a canvas, so their text is not in the page. Have the shell
+  write to a file what you want to check, or take a screenshot. They take keys once
+  clicked.
 - `GET /health` answers once the server is up.
 
 What this cannot show is what only the real app has: the tray icon, the window and
