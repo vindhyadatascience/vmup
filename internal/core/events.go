@@ -11,21 +11,25 @@ import (
 // line for a log.
 type Event interface{ String() string }
 
-// Step says what an operation is doing or has just done.
+// Step says what an operation is doing or has just done. VM and Disk, here and
+// in the other events, name what it concerns; either may be empty.
 type Step struct {
 	VM   string
+	Disk string
 	Text string
 }
 
 // Warning is a problem the operation carried on past.
 type Warning struct {
 	VM   string
+	Disk string
 	Text string
 }
 
 // Output is a line of output from a tool the operation runs.
 type Output struct {
 	VM   string
+	Disk string
 	Line string
 	// Replace means the line overwrites the previous one, as a progress meter
 	// redrawing itself does.
@@ -72,14 +76,21 @@ const (
 	ActionUpdate  Action = "update"
 	ActionDestroy Action = "destroy"
 	ActionStopAll Action = "stop all"
+
+	ActionCreateDisk Action = "create disk"
+	ActionResizeDisk Action = "resize disk"
+	ActionDeleteDisk Action = "delete disk"
+	ActionFormatDisk Action = "format disk"
 )
 
 // Question is put to Core.Confirm.
 type Question struct {
-	Action Action
-	VM     string  // empty for ActionStopAll
-	Plan   *VMPlan // what will change, for ActionCreate and ActionUpdate
-	Text   string  // the question, ready to show
+	Action   Action
+	VM       string    // empty for ActionStopAll and most disk actions
+	Disk     string    // for the disk actions
+	Plan     *VMPlan   // what will change, for ActionCreate and ActionUpdate
+	DiskPlan *DiskPlan // what will change, for ActionCreateDisk and ActionResizeDisk
+	Text     string    // the question, ready to show
 }
 
 // LineWriter splits a tool's output into lines. It is safe for concurrent use,

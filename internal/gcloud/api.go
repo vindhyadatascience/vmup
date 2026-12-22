@@ -171,14 +171,25 @@ type DiskInfo struct {
 
 type disksAggregatedList struct {
 	Items map[string]struct {
-		Disks []struct {
-			Name   string   `json:"name"`
-			Status string   `json:"status"`
-			Users  []string `json:"users"`
-			SizeGb string   `json:"sizeGb"`
-			Type   string   `json:"type"`
-		} `json:"disks"`
+		Disks []diskResource `json:"disks"`
 	} `json:"items"`
+}
+
+// diskResource is the subset of the Compute disk resource we care about.
+type diskResource struct {
+	Name   string   `json:"name"`
+	Status string   `json:"status"`
+	Users  []string `json:"users"`
+	SizeGb string   `json:"sizeGb"`
+	Type   string   `json:"type"`
+}
+
+func (d diskResource) info() DiskInfo {
+	var users []string
+	for _, u := range d.Users {
+		users = append(users, path.Base(u))
+	}
+	return DiskInfo{Status: d.Status, Users: users, SizeGB: d.SizeGb, DiskType: path.Base(d.Type)}
 }
 
 // FetchDisksByProject returns a map of disk name → DiskInfo
@@ -198,16 +209,7 @@ func FetchDisksByProject(ctx context.Context, projectID string) (map[string]Disk
 	result := make(map[string]DiskInfo)
 	for _, scopedList := range resp.Items {
 		for _, disk := range scopedList.Disks {
-			var users []string
-			for _, u := range disk.Users {
-				users = append(users, path.Base(u))
-			}
-			result[disk.Name] = DiskInfo{
-				Status:   disk.Status,
-				Users:    users,
-				SizeGB:   disk.SizeGb,
-				DiskType: path.Base(disk.Type),
-			}
+			result[disk.Name] = disk.info()
 		}
 	}
 	return result, nil

@@ -1,11 +1,11 @@
 package gcloud
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
 )
@@ -41,7 +41,7 @@ type TransferSpec struct {
 // the SSH key gcloud already manages. Note that scp takes --scp-flag and
 // --strict-host-key-checking rather than the --ssh-flag used elsewhere in this
 // package; passing --ssh-flag here is rejected by gcloud.
-func SCPCommand(cfg config.Config, spec TransferSpec) *exec.Cmd {
+func SCPCommand(ctx context.Context, cfg config.Config, spec TransferSpec) *exec.Cmd {
 	remote := fmt.Sprintf("%s:%s", cfg.VMName, spec.Remote)
 
 	args := []string{
@@ -64,7 +64,7 @@ func SCPCommand(cfg config.Config, spec TransferSpec) *exec.Cmd {
 		args = append(args, remote, config.CanonicalPath(spec.Local))
 	}
 
-	return exec.Command("gcloud", args...)
+	return command(ctx, args...)
 }
 
 // DescribeTransfer renders a one-line summary of a transfer, used as the first
@@ -109,10 +109,4 @@ func TransferCommands(cfg config.Config, localPort string) []string {
 		fmt.Sprintf("rsync -av --progress -e 'ssh -p %s %s' ./local-dir/ %s@localhost:~/local-dir/", localPort, sshOpts, user),
 		fmt.Sprintf("sftp -P %s %s %s@localhost", localPort, sshOpts, user),
 	}
-}
-
-// TransferHint is the short reminder shown alongside the generated commands.
-func TransferHint(vmName string) string {
-	return strings.TrimSpace(fmt.Sprintf(
-		"The tunnel stays open until you close it (x on %s, or quitting vmup).", vmName))
 }

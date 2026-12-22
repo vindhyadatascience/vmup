@@ -3,6 +3,9 @@ package core
 import (
 	"context"
 	"fmt"
+	"os/exec"
+
+	"github.com/vindhyadatascience/vmup/internal/gcloud"
 )
 
 // PreflightReport says which prerequisites are in place.
@@ -58,8 +61,24 @@ func (c *Core) InstallTerraform(ctx context.Context) (string, error) {
 }
 
 // checkAuth verifies both logins terraform operations need.
-func (c *Core) checkAuth(ctx context.Context, vm string) error {
-	c.step(vm, "Checking GCP authentication...")
+func (c *Core) checkAuth(ctx context.Context, say func(string)) error {
+	say("Checking GCP authentication...")
+	if err := c.checkLogin(ctx); err != nil {
+		return err
+	}
+	ok := c.GCloud.HasADC(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !ok {
+		return &AuthError{Kind: AuthADC}
+	}
+	say("GCP authentication verified.")
+	return nil
+}
+
+// checkLogin verifies the login that operations on gcloud alone need.
+func (c *Core) checkLogin(ctx context.Context) error {
 	ok := c.GCloud.HasAuth(ctx)
 	if err := ctx.Err(); err != nil {
 		return err
@@ -67,13 +86,14 @@ func (c *Core) checkAuth(ctx context.Context, vm string) error {
 	if !ok {
 		return &AuthError{Kind: AuthLogin}
 	}
-	ok = c.GCloud.HasADC(ctx)
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !ok {
-		return &AuthError{Kind: AuthADC}
-	}
-	c.step(vm, "GCP authentication verified.")
 	return nil
+}
+
+// LoginCommand returns the command that logs the user in. It is interactive:
+// give it the terminal, or let it open a browser.
+func LoginCommand(kind AuthKind) *exec.Cmd {
+	if kind == AuthADC {
+		return gcloud.ADCLoginCommand()
+	}
+	return gcloud.AuthLoginCommand()
 }

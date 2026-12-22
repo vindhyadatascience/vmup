@@ -174,13 +174,13 @@ func SSHCommand(cfg config.Config) *exec.Cmd {
 // RunSSHCommand executes a shell command on a remote VM via IAP tunnel
 // and returns stdout. Stderr (which includes gcloud warnings) is kept
 // separate so it does not pollute the command output.
-func RunSSHCommand(cfg config.Config, command string) (string, error) {
-	cmd := exec.Command("gcloud", "compute", "ssh",
+func RunSSHCommand(ctx context.Context, cfg config.Config, remote string) (string, error) {
+	cmd := command(ctx, "compute", "ssh",
 		cfg.VMName,
 		"--project", cfg.ProjectID,
 		"--zone", cfg.Zone,
 		"--tunnel-through-iap",
-		fmt.Sprintf("--command=%s", command),
+		fmt.Sprintf("--command=%s", remote),
 		"--ssh-flag=-o StrictHostKeyChecking=no",
 		"--ssh-flag=-o UserKnownHostsFile=/dev/null",
 	)
