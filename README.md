@@ -16,7 +16,7 @@ That's it. Terraform is auto-installed on first run.
 curl -fsSL https://raw.githubusercontent.com/vindhyadatascience/vmup/main/install.sh | sh
 ```
 
-This downloads the latest release binary and installs it to `/usr/local/bin` (falling back to `~/.local/bin`).
+This downloads the latest release binary and installs it to `~/.local/bin`, or to the directory in `VMUP_INSTALL_DIR`. `vmup update` updates it later.
 
 > **macOS note:** binaries installed via the script run as-is. If you instead download a release archive from the browser, macOS Gatekeeper may flag the binary as from an unidentified developer; clear the quarantine flag with `xattr -d com.apple.quarantine ./vmup` (or right-click the binary in Finder → **Open**).
 

@@ -10,8 +10,14 @@ download the latest release, verify your platform, and put the binary on your `P
     ```
 
     The script detects your OS and architecture (Intel or Apple Silicon / arm64) and
-    installs to `/usr/local/bin` when writable, falling back to `~/.local/bin`. If it
-    falls back, it warns when `~/.local/bin` is not on your `PATH`.
+    installs to `~/.local/bin`, where vmup can later update itself, and says so when that
+    is not on your `PATH`. Only if it cannot write there does it use `/usr/local/bin`.
+
+    To choose the directory, set `VMUP_INSTALL_DIR`:
+
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/vindhyadatascience/vmup/main/install.sh | VMUP_INSTALL_DIR="$HOME/bin" sh
+    ```
 
     !!! note "macOS Gatekeeper"
         Binaries installed via the script run as-is. If you instead download a release
@@ -35,6 +41,21 @@ vmup
 ```
 
 You should see the vmup menu. Press ++q++ to quit.
+
+## Update
+
+```bash
+vmup update
+```
+
+This downloads the latest release, checks it against the published checksums and replaces
+the binary. `vmup update --check` only reports whether there is one. The interactive
+interface looks for a new release once a day and shows it in the title bar; press ++u++
+for what to do. Set `VMUP_NO_UPDATE_CHECK` to any value to turn that off.
+
+vmup does not replace itself in a directory you cannot write to, such as `/usr/local/bin`,
+or when a package manager installed it. It says what to run instead. If you move from
+`/usr/local/bin` to `~/.local/bin`, remove the old copy, or your shell may keep finding it.
 
 ## Manual download
 
