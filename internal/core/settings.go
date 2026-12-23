@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
@@ -18,12 +19,32 @@ type Settings struct {
 	// Terminal is the ID of the preferred terminal program, or "" for the
 	// automatic choice. It may have been uninstalled since it was set.
 	Terminal string
+	// TailscaleSecret names the Secret Manager secret new VMs join a tailnet
+	// with, as projects/PROJECT/secrets/NAME, or "" for no Tailscale.
+	TailscaleSecret string
 }
 
 // GetSettings returns the settings in force.
 func GetSettings() Settings {
 	s := config.LoadSettings()
-	return Settings{DataDir: config.DataDir(), ImageProject: s.EffectiveImageProject(), Terminal: s.Terminal}
+	return Settings{DataDir: config.DataDir(), ImageProject: s.EffectiveImageProject(), Terminal: s.Terminal,
+		TailscaleSecret: s.TailscaleSecret}
+}
+
+// secretName is a secret's resource name. The parts go into the VM's startup
+// script, so it allows no other characters.
+var secretName = regexp.MustCompile(`^projects/[a-z0-9-]+/secrets/[A-Za-z0-9_-]+$`)
+
+// SetTailscaleSecret sets Settings.TailscaleSecret. VMs that exist stay as they
+// are.
+func SetTailscaleSecret(name string) error {
+	name = strings.TrimSpace(name)
+	if name != "" && !secretName.MatchString(name) {
+		return &InvalidConfigError{Field: "Tailscale secret", Reason: fmt.Sprintf("%q is not projects/PROJECT/secrets/NAME", name)}
+	}
+	s := config.LoadSettings()
+	s.TailscaleSecret = name
+	return config.SaveSettings(s)
 }
 
 // SetImageProject sets Settings.ImageProject.

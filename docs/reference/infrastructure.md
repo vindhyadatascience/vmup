@@ -15,6 +15,7 @@ documents exactly what gets created — and the security model behind it.
 | IAP API enablement | Enables `iap.googleapis.com` on the project if needed |
 | IAP IAM binding | Grants you `roles/iap.tunnelResourceAccessor` on the instance |
 | Compute instance | Your chosen image, machine type, and boot disk, plus a startup script |
+| Service account | Only with [Tailscale](../usage/tailscale.md): one per VM, which may read the one secret and nothing else |
 
 The startup script creates your user account, sets the generated password, adds the
 user to the `docker` group, and applies system updates, then the instance restarts once
@@ -34,6 +35,9 @@ to pick everything up.
     reach a VM is an IAP tunnel authenticated with an authorized Google account.
     Outbound traffic flows through Cloud NAT, so the VM can reach the internet but the
     internet cannot reach the VM.
+
+With [Tailscale](../usage/tailscale.md) turned on, your tailnet is a second way in, governed by its
+access rules instead of IAM.
 
 This means:
 
