@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vmup ssh NAME` opens a shell in the current terminal.
 - The desktop app can open a shell through a VM's transfer tunnel, with plain
   `ssh`.
+- macOS release binaries are signed with a Developer ID certificate and
+  notarized with Apple, removing the Gatekeeper "unidentified developer"
+  warning for archives downloaded in a browser.
 
 ### Changed
 - Several vmup processes can now run side by side. Creating, updating or
@@ -55,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Data disks have a lock of their own.
 - Creating a data disk under a name vmup already manages, and deleting one that
   is still attached to a VM, are refused before Terraform runs.
+- GoReleaser is pinned to `~> v2.18` in the release workflow instead of
+  floating on `~> v2`, so released asset names and signing behaviour cannot
+  change between releases without an explicit bump.
+
+### Removed
+- The outdated `binary_signs` + quill signing recipe in RELEASING.md, which
+  referenced a config field that does not exist in GoReleaser OSS.
 
 ### Fixed
 - Attaching a disk no longer formats it when the check for an existing
