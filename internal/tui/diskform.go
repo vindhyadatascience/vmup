@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
-	"github.com/vindhyadatascience/vmup/internal/platform"
 )
 
 // --- Disk Create Form ---
@@ -25,9 +24,7 @@ type diskFormDoneMsg struct {
 
 type diskFormCancelMsg struct{}
 
-func newDiskCreateModel() diskFormModel {
-	project := platform.DetectGCPProject()
-
+func newDiskCreateModel(project string) diskFormModel {
 	m := diskFormModel{
 		cfg: &config.DiskConfig{
 			Name:      "",
@@ -123,9 +120,7 @@ type diskImportDoneMsg struct {
 
 type diskImportCancelMsg struct{}
 
-func newDiskImportModel() diskImportModel {
-	project := platform.DetectGCPProject()
-
+func newDiskImportModel(project string) diskImportModel {
 	m := diskImportModel{
 		cfg: &config.DiskConfig{
 			Name:      "",
@@ -186,8 +181,8 @@ func (m diskImportModel) View() string {
 // --- Disk Resize Form ---
 
 type diskResizeModel struct {
-	form       *huh.Form
-	cfg        *config.DiskConfig
+	form        *huh.Form
+	cfg         *config.DiskConfig
 	currentSize string
 }
 
@@ -199,7 +194,7 @@ type diskResizeCancelMsg struct{}
 
 func newDiskResizeModel(cfg config.DiskConfig, currentSizeGB string) diskResizeModel {
 	m := diskResizeModel{
-		cfg:        &cfg,
+		cfg:         &cfg,
 		currentSize: currentSizeGB,
 	}
 

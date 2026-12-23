@@ -27,6 +27,8 @@ type Config struct {
 	MachineType  string
 	BootDiskSize string
 	PortMapping  string
+	// TailscaleSecret is Settings.TailscaleSecret when the VM was created.
+	TailscaleSecret string
 }
 
 func (c Config) PortMappings() []PortPair {
@@ -98,6 +100,8 @@ func LoadTFVars(path string) (Config, error) {
 		MachineType:  kv["machine-type"],
 		BootDiskSize: kv["boot-disk-size"],
 		PortMapping:  kv["port-mapping"],
+
+		TailscaleSecret: kv["tailscale-secret"],
 	}, scanner.Err()
 }
 
@@ -125,6 +129,7 @@ func WriteTFVars(path string, cfg Config) error {
 		{"machine-type", cfg.MachineType},
 		{"boot-disk-size", cfg.BootDiskSize},
 		{"port-mapping", cfg.PortMapping},
+		{"tailscale-secret", cfg.TailscaleSecret},
 	}
 	for _, l := range lines {
 		if _, err := fmt.Fprintf(f, "%s=\"%s\"\n", l.k, l.v); err != nil {

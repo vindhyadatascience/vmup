@@ -14,6 +14,10 @@ Press ++comma++ to open the settings screen.
   <span class="t-dim">GCP project whose images are listed first when creating a VM</span>
   <span class="t-input">my-image-project                </span>
  
+  <span class="t-header">Terminal</span>
+  <span class="t-dim">Opens the window when you connect with C, here and in the desktop app</span>
+  <span class="t-input">Automatic (Ghostty)             </span>
+ 
   <span class="t-btn">✓ Submit</span>  <span class="t-btn-dim">Cancel</span>
  
   <span class="t-dim">esc cancel</span></pre>
@@ -89,3 +93,21 @@ the data-science / RStudio images vmup was originally built for.
 
 Set **Image Project** to a GCP project you have access to (or leave it blank) at any time
 to override or remove the default.
+
+## Terminal
+
+The terminal program vmup opens [SSH sessions in a new window](tunnels-and-ssh.md#in-another-terminal)
+with. The choices are the supported ones that are installed.
+
+**Automatic**, the default, means Ghostty if it is installed and otherwise what the
+system comes with: Terminal on macOS, Windows Terminal or PowerShell on Windows, and on
+Linux the system's `x-terminal-emulator` or else the first supported terminal found. It
+also applies if the terminal you chose is no longer installed.
+
+It's persisted in `~/.vmup/settings.json`:
+
+```json
+{
+  "terminal": "kitty"
+}
+```

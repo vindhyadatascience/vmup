@@ -98,6 +98,7 @@ below shows both:
 | ++n++ | `new-instance` | Create a new VM instance (or a new disk on the Data Disks tab) |
 | ++s++ | `start-instance` | Start a VM and connect its tunnels |
 | ++c++ | `connect` | Open an SSH session (running VMs only) |
+| ++shift+c++ | `connect-window` | Open an SSH session in a new window of your preferred terminal |
 | ++t++ | `copy-files` | Copy files to or from the VM (running VMs only) |
 | — | `transfer-tunnel` | Open a tunnel for scp/rsync/sftp (palette only) |
 | ++shift+i++ | `import-disk` | Import an existing disk (Data Disks tab) |

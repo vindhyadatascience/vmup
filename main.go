@@ -6,7 +6,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
+	"github.com/vindhyadatascience/vmup/internal/cli"
+	"github.com/vindhyadatascience/vmup/internal/core"
+	"github.com/vindhyadatascience/vmup/internal/selfupdate"
 	"github.com/vindhyadatascience/vmup/internal/tui"
 )
 
@@ -16,29 +18,42 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 {
+		if len(os.Args) > 2 && os.Args[1] == "help" && os.Args[2] == "mcp" {
+			os.Exit(runMCP([]string{"--help"}, os.Stdout, os.Stderr))
+		}
+		if len(os.Args) > 2 && os.Args[1] == "help" && os.Args[2] == "update" {
+			os.Exit(runUpdate([]string{"--help"}))
+		}
 		switch os.Args[1] {
+		case "mcp":
+			os.Exit(runMCP(os.Args[2:], os.Stdout, os.Stderr))
+		case "update":
+			// Not a command of internal/cli: those want gcloud, and someone whose
+			// gcloud is broken should still be able to upgrade.
+			os.Exit(runUpdate(os.Args[2:]))
 		case "--version", "-v", "version":
 			fmt.Printf("vmup %s\n", version)
 			return
-		case "--help", "-h", "help":
-			fmt.Println("vmup — a TUI for launching and managing GCP compute instances")
-			fmt.Println("\nUsage:")
-			fmt.Println("  vmup            Launch the interactive TUI")
-			fmt.Println("  vmup --version  Print the version and exit")
-			return
+		default:
+			os.Exit(cli.Main(os.Args[1:]))
 		}
 	}
 
-	if !gcloud.IsInstalled() {
-		fmt.Fprintln(os.Stderr, "Error: gcloud CLI is required but not found in PATH.")
-		fmt.Fprintln(os.Stderr, "Install it from: https://cloud.google.com/sdk/docs/install")
+	// Remove a binary displaced by a previous update. No-op except on Windows,
+	// where the old file could not be deleted while the updating process was
+	// still running.
+	selfupdate.SweepLeftovers()
+
+	c := core.New("tui")
+	if err := c.CheckGCloud(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 
 	// Share the build version with the TUI so the title bar matches --version.
 	tui.Version = version
 
-	app := tui.NewApp(embeddedMainTF, embeddedDiskTF, embeddedDiskDeletableTF)
+	app := tui.NewApp(c)
 
 	p := tea.NewProgram(app, tea.WithAltScreen())
 	app.SetProgram(p)

@@ -14,9 +14,9 @@
 service-account*.json
 
 # Go / build output
-vmup
-vmup-*
-dist/
+/vmup
+/vmup-*
+/dist/
 
 # MkDocs
 site/

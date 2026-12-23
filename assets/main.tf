@@ -52,6 +52,60 @@ variable "port-mapping" {
 	default = "8787:8787"
 }
 
+variable "tailscale-secret" {
+	default     = ""
+	description = "Secret Manager secret the VM joins a tailnet with, as projects/PROJECT/secrets/NAME; empty for no Tailscale."
+}
+
+locals {
+	tailscale = var.tailscale-secret != ""
+	secret    = local.tailscale ? split("/", var.tailscale-secret) : ["", "", "", ""]
+
+	# Runs at every boot, and joins if the VM is not in the tailnet: at the first
+	# boot, and when the tailnet has forgotten it after a long stop.
+	join_tailnet = <<-EOF
+
+		# Join the tailnet
+		(
+		umask 077
+		metadata=http://169.254.169.254/computeMetadata/v1
+		key=/run/tailscale-auth-key
+		trap 'rm -f $key' EXIT
+
+		# Only this script needs the VM's service account, not containers.
+		if systemctl start docker 2>/dev/null; then
+			rule="DOCKER-USER -d 169.254.169.254 -p tcp --dport 80 -j REJECT"
+			iptables -C $rule 2>/dev/null || iptables -I $rule || echo "tailscale: containers can reach the metadata server"
+		fi
+
+		command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
+		systemctl enable --now tailscaled
+
+		joined() { tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; }
+		for i in $(seq 10); do joined && exit; sleep 2; done
+
+		# The right to read the secret can take minutes to arrive.
+		for i in $(seq 30); do
+			token=$(curl -fsS -H "Metadata-Flavor: Google" $metadata/instance/service-accounts/default/token | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')
+			curl -fsS -H @<(printf 'Authorization: Bearer %s' "$token") https://secretmanager.googleapis.com/v1/${var.tailscale-secret}/versions/latest:access |
+				sed -n 's/.*"data" *: *"\([^"]*\)".*/\1/p' | tr '_-' '/+' | base64 -d | tr -d '\r\n' > $key
+			# An OAuth client's secret takes options, an auth key has its own.
+			if grep -q '^tskey-client-' $key; then
+				printf '?ephemeral=true&preauthorized=true' >> $key
+			fi
+			if [ -s $key ] && tailscale up --auth-key=file:$key --advertise-tags=tag:vmup --timeout=60s; then
+				# Or a crash would make it a new machine, with another name.
+				sync
+				echo "tailscale: joined"
+				exit
+			fi
+			sleep 10
+		done
+		echo "tailscale: could not join the tailnet; the VM tries again when it next starts"
+		)
+	EOF
+}
+
 provider "google" {
 	project = var.project-id
 	region = var.region
@@ -92,7 +146,7 @@ resource "google_compute_instance" "default" {
 	}
 
 	metadata = {
-		startup-script = <<-EOF
+		startup-script = join("", [<<-EOF
 		#!/bin/bash
 		# Add user to docker group
 		sudo usermod -aG docker ${var.username}
@@ -103,9 +157,33 @@ resource "google_compute_instance" "default" {
 		echo "Password=${var.password}" >> /home/${var.username}/.env
 		echo "${var.username}:${var.password}" | sudo chpasswd
 		EOF
+		, local.tailscale ? local.join_tailnet : ""])
+	}
+
+	# Only for reading the secret. Without one the VM has no service account.
+	dynamic "service_account" {
+		for_each = google_service_account.vm
+		content {
+			email  = service_account.value.email
+			scopes = ["cloud-platform"]
+		}
 	}
 
 	tags = ["http-server", "https-server"]
+}
+
+resource "google_service_account" "vm" {
+	count        = local.tailscale ? 1 : 0
+	account_id   = "vmup-${var.timestamp}"
+	display_name = "vmup VM ${var.vm-name}"
+}
+
+resource "google_secret_manager_secret_iam_member" "tailscale" {
+	count     = local.tailscale ? 1 : 0
+	project   = local.secret[1]
+	secret_id = local.secret[3]
+	role      = "roles/secretmanager.secretAccessor"
+	member    = "serviceAccount:${google_service_account.vm[0].email}"
 }
 
 resource "google_compute_firewall" "allow-web" {

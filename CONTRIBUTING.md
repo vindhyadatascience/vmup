@@ -22,9 +22,18 @@ You can also build directly with `go build -o vmup .`.
 
 ## Project layout
 
-- `main.go`, `embed.go` — entry point and embedded Terraform assets
+- `main.go` — entry point
 - `assets/` — embedded Terraform (`*.tf`) provisioned at runtime
-- `internal/tui/` — Bubble Tea TUI screens and components
+- `internal/core/` — VM lifecycle, data disks, tunnels, file transfer and preflight
+  checks, independent of any user interface; front ends call it and render its events
+- `internal/tui/` — Bubble Tea TUI screens and components; reaches Google Cloud and
+  Terraform only through `internal/core`
+- `cmd/vmup-app/` — the desktop app's window, tray icon and React frontend, on Wails;
+  see [Desktop app](README.md#desktop-app) for building it
+- `internal/desktop/` — what the desktop app does, without Wails: background
+  operations, state and the tray menu
+- `internal/fakecloud/` — a pretend Google Cloud for trying out and testing the
+  desktop app; see [TESTING.md](TESTING.md)
 - `internal/gcloud/` — gcloud CLI / Compute API integration
 - `internal/config/` — settings and `terraform.tfvars` read/write
 - `internal/platform/` — environment detection helpers
