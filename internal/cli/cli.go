@@ -213,6 +213,7 @@ Usage:
   vmup                      Open the interactive interface
   vmup <command> [flags]    Run one command and exit
   vmup mcp                  Serve AI assistants over MCP (see 'vmup mcp --help')
+  vmup update               Install the latest release (see 'vmup update --help')
   vmup --version            Print the version and exit
 
 Commands:

@@ -14,6 +14,8 @@ vmup vm stop analysis
 `vmup --help` lists the commands, and `vmup <command> --help` shows a command's flags
 with their defaults. Flags can stand before or after the other arguments.
 
+`vmup update` installs the latest release; see [Update](../getting-started/installation.md#update).
+
 To let an AI assistant drive vmup, see `vmup mcp` in [AI Assistants](../usage/ai-assistants.md).
 
 ## Commands

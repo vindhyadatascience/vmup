@@ -8,6 +8,7 @@ import (
 
 	"github.com/vindhyadatascience/vmup/internal/cli"
 	"github.com/vindhyadatascience/vmup/internal/core"
+	"github.com/vindhyadatascience/vmup/internal/selfupdate"
 	"github.com/vindhyadatascience/vmup/internal/tui"
 )
 
@@ -20,9 +21,16 @@ func main() {
 		if len(os.Args) > 2 && os.Args[1] == "help" && os.Args[2] == "mcp" {
 			os.Exit(runMCP([]string{"--help"}, os.Stdout, os.Stderr))
 		}
+		if len(os.Args) > 2 && os.Args[1] == "help" && os.Args[2] == "update" {
+			os.Exit(runUpdate([]string{"--help"}))
+		}
 		switch os.Args[1] {
 		case "mcp":
 			os.Exit(runMCP(os.Args[2:], os.Stdout, os.Stderr))
+		case "update":
+			// Not a command of internal/cli: those want gcloud, and someone whose
+			// gcloud is broken should still be able to upgrade.
+			os.Exit(runUpdate(os.Args[2:]))
 		case "--version", "-v", "version":
 			fmt.Printf("vmup %s\n", version)
 			return
@@ -30,6 +38,11 @@ func main() {
 			os.Exit(cli.Main(os.Args[1:]))
 		}
 	}
+
+	// Remove a binary displaced by a previous update. No-op except on Windows,
+	// where the old file could not be deleted while the updating process was
+	// still running.
+	selfupdate.SweepLeftovers()
 
 	c := core.New("tui")
 	if err := c.CheckGCloud(); err != nil {

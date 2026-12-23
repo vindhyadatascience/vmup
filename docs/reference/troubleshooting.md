@@ -4,7 +4,7 @@
 
 ### `vmup: command not found` after installing
 
-- **macOS/Linux** — if the script fell back to `~/.local/bin`, make sure it's on your
+- **macOS/Linux** — the script installs to `~/.local/bin`; make sure it's on your
   `PATH`: `export PATH="$HOME/.local/bin:$PATH"` in your shell profile.
 - **Windows** — the installer updates your user `PATH`, but only new terminals pick it
   up. Close and reopen your terminal.
