@@ -9,8 +9,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
-	"github.com/vindhyadatascience/vmup/internal/selfupdate"
+	"github.com/vindhyadatascience/vmup/internal/cli"
+	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/tui"
 )
 
@@ -20,43 +20,30 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) > 1 {
+		if len(os.Args) > 2 && os.Args[1] == "help" && os.Args[2] == "mcp" {
+			os.Exit(runMCP([]string{"--help"}, os.Stdout, os.Stderr))
+		}
 		switch os.Args[1] {
+		case "mcp":
+			os.Exit(runMCP(os.Args[2:], os.Stdout, os.Stderr))
 		case "--version", "-v", "version":
 			fmt.Printf("vmup %s\n", version)
 			return
-		case "update":
-			// Deliberately handled before the gcloud check below: updating
-			// vmup has nothing to do with gcloud, and someone whose gcloud
-			// install is broken should still be able to upgrade.
-			os.Exit(runUpdate(os.Args[2:]))
-		case "--help", "-h", "help":
-			fmt.Println("vmup — a TUI for launching and managing GCP compute instances")
-			fmt.Println("\nUsage:")
-			fmt.Println("  vmup                  Launch the interactive TUI")
-			fmt.Println("  vmup update           Download and install the latest release")
-			fmt.Println("  vmup update --check   Report whether an update is available")
-			fmt.Println("  vmup --version        Print the version and exit")
-			fmt.Println("\nEnvironment:")
-			fmt.Println("  " + selfupdate.EnvDisable + "   Set to any value to disable update checks")
-			return
+		default:
+			os.Exit(cli.Main(os.Args[1:]))
 		}
 	}
 
-	// Remove a binary displaced by a previous update. No-op except on Windows,
-	// where the old file could not be deleted while the updating process was
-	// still running.
-	selfupdate.SweepLeftovers()
-
-	if !gcloud.IsInstalled() {
-		fmt.Fprintln(os.Stderr, "Error: gcloud CLI is required but not found in PATH.")
-		fmt.Fprintln(os.Stderr, "Install it from: https://cloud.google.com/sdk/docs/install")
+	c := core.New("tui")
+	if err := c.CheckGCloud(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 
 	// Share the build version with the TUI so the title bar matches --version.
 	tui.Version = version
 
-	app := tui.NewApp(embeddedMainTF, embeddedDiskTF, embeddedDiskDeletableTF)
+	app := tui.NewApp(c)
 
 	p := tea.NewProgram(app, tea.WithAltScreen())
 	app.SetProgram(p)

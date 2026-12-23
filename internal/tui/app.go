@@ -2,12 +2,10 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -15,9 +13,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
-	tf "github.com/vindhyadatascience/vmup/internal/terraform"
-	"github.com/vindhyadatascience/vmup/internal/tunnel"
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 type App struct {
@@ -30,17 +26,15 @@ type App struct {
 	disklist  diskListModel
 
 	// State
-	activeConfig          config.Config
-	tunnelMgr             *tunnel.Manager
-	embeddedMainTF        string
-	embeddedDiskTF        string
-	embeddedDiskDeletable string
-	program               *tea.Program
+	activeConfig config.Config
+	core         *core.Core
+	program      *tea.Program
 
 	// Background operation tracking
 	bgRunning   bool
 	bgTitle     string
 	bgSourceTab tab
+	retry       tea.Cmd // the running operation, to start again after a login
 
 	// Edit mode
 	editMode bool
@@ -53,7 +47,6 @@ type App struct {
 	// File transfer state
 	transferForm   transferFormModel
 	transferTunnel transferTunnelModel
-	activeTransfer gcloud.TransferSpec
 
 	// Disk operation state
 	diskForm       diskFormModel
@@ -78,17 +71,17 @@ type App struct {
 	width, height int
 }
 
-func NewApp(embeddedMainTF, embeddedDiskTF, embeddedDiskDeletable string) *App {
-	tm := tunnel.NewManager()
+// NewApp returns the TUI, driving c. It takes over c's Confirm (and, in
+// SetProgram, its Events).
+func NewApp(c *core.Core) *App {
+	// The screens leading up to an operation have already asked.
+	c.Confirm = func(core.Question) bool { return true }
 	return &App{
-		screen:                screenMain,
-		activeTab:             tabInstances,
-		vmlist:                newVMListModel(tm),
-		disklist:              newDiskListModel(),
-		tunnelMgr:             tm,
-		embeddedMainTF:        embeddedMainTF,
-		embeddedDiskTF:        embeddedDiskTF,
-		embeddedDiskDeletable: embeddedDiskDeletable,
+		screen:    screenMain,
+		activeTab: tabInstances,
+		vmlist:    newVMListModel(c),
+		disklist:  newDiskListModel(c),
+		core:      c,
 	}
 }
 
@@ -97,11 +90,18 @@ func NewApp(embeddedMainTF, embeddedDiskTF, embeddedDiskDeletable string) *App {
 // next run); transfer tunnels are scoped to one task and would otherwise linger
 // holding the local port the next transfer wants.
 func (a *App) Cleanup() {
-	a.tunnelMgr.StopTransferTunnels()
+	a.core.CloseTransferTunnels()
 }
 
 func (a *App) SetProgram(p *tea.Program) {
 	a.program = p
+	a.core.Events = func(e core.Event) {
+		if out, ok := e.(core.Output); ok && out.Replace {
+			p.Send(logReplaceLineMsg(out.Line))
+			return
+		}
+		p.Send(logLineMsg(e.String()))
+	}
 }
 
 func (a App) Init() tea.Cmd {
@@ -181,6 +181,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, func() tea.Msg { return cmdPaletteFilterMsg{args: args} }
 		}
 		return a, func() tea.Msg { return result }
+	case terminalOpenedMsg:
+		a.vmlist.flashMsg = "Connecting in " + msg.name
+		a.vmlist.flashIsError = msg.err != nil
+		if msg.err != nil {
+			a.vmlist.flashMsg = msg.err.Error()
+		}
+		return a, nil
 	case cmdPaletteFilterMsg:
 		a.applyFilterArgs(msg.args)
 		return a, nil
@@ -194,12 +201,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case cmdPaletteRefreshMsg:
 		if msg.tab == tabInstances {
 			a.vmlist.loading = true
-			a.vmlist.refreshStart = time.Now()
-			return a, tea.Batch(loadVMList, a.vmlist.spinner.Tick)
+		a.vmlist.refreshStart = time.Now()
+			return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick)
 		}
 		a.disklist.loading = true
 		a.disklist.refreshStart = time.Now()
-		return a, tea.Batch(loadDiskList, a.disklist.spinner.Tick)
+		return a, tea.Batch(a.disklist.load, a.disklist.spinner.Tick)
 	case cmdPaletteProgressMsg:
 		if a.bgRunning {
 			a.screen = screenProgress
@@ -360,8 +367,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					// Refresh VM list
 					a.vmlist.loading = true
-					a.vmlist.refreshStart = time.Now()
-					return a, tea.Batch(loadVMList, a.vmlist.spinner.Tick)
+		a.vmlist.refreshStart = time.Now()
+					return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick)
 				} else if a.bgSourceTab == tabDataDisks {
 					if doneMsg.err != nil {
 						a.disklist.flashMsg = fmt.Sprintf("%s failed: %v", a.bgTitle, doneMsg.err)
@@ -374,8 +381,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					a.disklist.loading = true
 					a.disklist.refreshStart = time.Now()
 					a.vmlist.loading = true
-					a.vmlist.refreshStart = time.Now()
-					return a, tea.Batch(loadDiskList, a.disklist.spinner.Tick, loadVMList, a.vmlist.spinner.Tick)
+		a.vmlist.refreshStart = time.Now()
+					return a, tea.Batch(a.disklist.load, a.disklist.spinner.Tick, a.vmlist.load, a.vmlist.spinner.Tick)
 				}
 			}
 			return a, nil
@@ -390,7 +397,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// A transfer tunnel is up: leave the progress screen and show the commands.
 	if msg, ok := msg.(transferTunnelReadyMsg); ok {
 		a.bgRunning = false
-		a.transferTunnel = newTransferTunnelModel(msg.cfg, msg.port)
+		a.transferTunnel = newTransferTunnelModel(msg.tunnel)
 		a.screen = screenTransferTunnel
 		return a, nil
 	}
@@ -400,13 +407,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.progress.lines = append(a.progress.lines, infoStyle.Render("Authentication required. Launching gcloud auth..."))
 		a.progress.viewport.SetContent(strings.Join(a.progress.lines, "\n"))
 		a.progress.viewport.GotoBottom()
-		var cmd *exec.Cmd
-		if msg.kind == "login" {
-			cmd = gcloud.AuthLoginCommand()
-		} else {
-			cmd = gcloud.ADCLoginCommand()
-		}
-		return a, tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return a, tea.ExecProcess(core.LoginCommand(core.AuthKind(msg.kind)), func(err error) tea.Msg {
 			if err != nil {
 				return progressDoneMsg{err: fmt.Errorf("authentication failed: %w", err)}
 			}
@@ -416,28 +417,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// After successful auth, re-dispatch the pending operation
 	if _, ok := msg.(authRetryMsg); ok {
-		switch {
-		case strings.Contains(a.bgTitle, "Launching") || strings.Contains(a.bgTitle, "Updating"):
-			return a, a.cmdLaunchVM(a.activeConfig)
-		case strings.Contains(a.bgTitle, "Copying files"):
-			return a, a.cmdTransfer(a.activeConfig, a.activeTransfer)
-		case strings.Contains(a.bgTitle, "Opening transfer tunnel"):
-			return a, a.cmdStartTransferTunnel(a.activeConfig)
-		case strings.Contains(a.bgTitle, "Destroying VM"):
-			return a, a.cmdDestroyVM()
-		case strings.Contains(a.bgTitle, "Creating data disk"):
-			return a, a.cmdCreateDisk(a.activeDisk.cfg)
-		case strings.Contains(a.bgTitle, "Importing disk"):
-			return a, a.cmdImportDisk(a.activeDisk.cfg)
-		case strings.Contains(a.bgTitle, "Deleting data disk"):
-			return a, a.cmdDeleteDisk(a.activeDisk.cfg)
-		case strings.Contains(a.bgTitle, "Resizing data disk"):
-			return a, a.cmdResizeDisk(a.activeDisk.cfg)
-		case strings.Contains(a.bgTitle, "Attaching"):
-			return a, a.cmdAttachDisk(a.lastAttachOpts)
-		case strings.Contains(a.bgTitle, "Detaching disk"):
-			return a, a.cmdDetachDisk(a.activeDisk.cfg, a.activeDisk.status.Users[0])
-		}
+		return a, a.retry
 	}
 
 	// Normal screen routing
@@ -674,7 +654,8 @@ func (a App) dispatchAction(action menuAction) (tea.Model, tea.Cmd) {
 		a.bgTitle = "Starting instance and tunnels..."
 		a.progress = newProgressModel("Starting instance and tunnels...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdStartTunnels())
+		a.retry = a.cmdStartTunnels()
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case actionStopTunnels:
 		a.confirmValue = new(bool)
@@ -689,10 +670,25 @@ func (a App) dispatchAction(action menuAction) (tea.Model, tea.Cmd) {
 		return a, a.confirmForm.Init()
 
 	case actionSSH:
-		c := gcloud.SSHCommand(a.activeConfig)
+		c, err := core.SSHCommand(a.activeConfig.VMName)
+		if err != nil {
+			a.vmlist.flashMsg = err.Error()
+			a.vmlist.flashIsError = true
+			return a, nil
+		}
 		return a, tea.ExecProcess(c, func(err error) tea.Msg {
 			return backToMenuMsg{}
 		})
+
+	case actionSSHWindow:
+		c, err := core.SSHCommand(a.activeConfig.VMName)
+		if err != nil {
+			return a, func() tea.Msg { return terminalOpenedMsg{err: err} }
+		}
+		return a, func() tea.Msg {
+			t, err := core.OpenTerminal(context.Background(), "", c)
+			return terminalOpenedMsg{t.Name, err}
+		}
 
 	case actionTransfer:
 		a.transferForm = newTransferModel(a.activeConfig)
@@ -702,8 +698,8 @@ func (a App) dispatchAction(action menuAction) (tea.Model, tea.Cmd) {
 	case actionTransferTunnel:
 		cfg := a.activeConfig
 		// Reuse the VM's existing transfer tunnel rather than opening a second one.
-		if port := a.tunnelMgr.TransferTunnelPort(cfg.VMName); port != "" {
-			a.transferTunnel = newTransferTunnelModel(cfg, port)
+		if t, ok := a.core.ReuseTransferTunnel(cfg.VMName); ok {
+			a.transferTunnel = newTransferTunnelModel(t)
 			a.screen = screenTransferTunnel
 			return a, nil
 		}
@@ -712,7 +708,8 @@ func (a App) dispatchAction(action menuAction) (tea.Model, tea.Cmd) {
 		a.bgTitle = "Opening transfer tunnel..."
 		a.progress = newProgressModel("Opening transfer tunnel...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdStartTransferTunnel(cfg))
+		a.retry = a.cmdStartTransferTunnel(cfg)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case actionStopAll:
 		a.confirmValue = new(bool)
@@ -790,7 +787,7 @@ func (a App) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.vmlist.refreshStart = time.Now()
 		a.disklist.loading = true
 		a.disklist.refreshStart = time.Now()
-		return a, tea.Batch(loadVMList, a.vmlist.spinner.Tick, loadDiskList, a.disklist.spinner.Tick)
+		return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick, a.disklist.load, a.disklist.spinner.Tick)
 	case settingsCancelMsg:
 		// Refresh lists in case files were moved externally
 		a.screen = screenMain
@@ -798,7 +795,7 @@ func (a App) updateSettings(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.vmlist.refreshStart = time.Now()
 		a.disklist.loading = true
 		a.disklist.refreshStart = time.Now()
-		return a, tea.Batch(loadVMList, a.vmlist.spinner.Tick, loadDiskList, a.disklist.spinner.Tick)
+		return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick, a.disklist.load, a.disklist.spinner.Tick)
 	}
 
 	return a, cmd
@@ -854,7 +851,7 @@ func (a App) updateProgress(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, cmd
 			}
 			// After successful launch or tunnel start, show status
-			a.status = newStatusModel(a.activeConfig, a.tunnelMgr.ActivePIDsForVM(a.activeConfig.VMName), a.findVMAttachedDisks(a.activeConfig.VMName), "")
+			a.status = newStatusModel(a.activeConfig, a.core.VMTunnels(a.activeConfig.VMName), a.findVMAttachedDisks(a.activeConfig.VMName), "")
 			a.screen = screenStatus
 			return a, nil
 		}
@@ -952,13 +949,13 @@ func (a App) updateConfirmDestroyName(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if a.confirmForm.State == huh.StateCompleted {
-		a.tunnelMgr.StopAll(a.activeConfig.VMName)
 		a.bgRunning = true
 		a.bgSourceTab = tabInstances
 		a.bgTitle = "Destroying VM..."
 		a.progress = newProgressModel("Destroying VM...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdDestroyVM())
+		a.retry = a.cmdDestroyVM()
+		return a, tea.Batch(a.progress.Init(), a.retry)
 	}
 
 	return a, cmd
@@ -985,18 +982,20 @@ func (a App) updateConfirmStopVM(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if a.confirmForm.State == huh.StateCompleted {
-		a.tunnelMgr.StopAll(a.activeConfig.VMName)
-		msg := "Tunnels stopped."
-
 		if *a.confirmValue {
 			a.bgRunning = true
 			a.bgSourceTab = tabInstances
 			a.bgTitle = "Stopping tunnels and VM..."
 			a.progress = newProgressModel("Stopping tunnels and VM...")
 			a.screen = screenProgress
-			return a, tea.Batch(a.progress.Init(), a.cmdStopVM())
+			a.retry = a.cmdStopVM()
+			return a, tea.Batch(a.progress.Init(), a.retry)
 		}
 
+		msg := "Tunnels stopped."
+		if err := a.core.StopTunnels(context.Background(), a.activeConfig.VMName); err != nil {
+			msg = fmt.Sprintf("Tunnels not stopped: %v", err)
+		}
 		a.status = newStatusModel(a.activeConfig, nil, a.findVMAttachedDisks(a.activeConfig.VMName), msg)
 		a.screen = screenStatus
 		return a, nil
@@ -1032,7 +1031,8 @@ func (a App) updateConfirmStopAll(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.bgTitle = "Stopping all tunnels and instances..."
 			a.progress = newProgressModel("Stopping all tunnels and instances...")
 			a.screen = screenProgress
-			return a, tea.Batch(a.progress.Init(), a.cmdStopAll())
+			a.retry = a.cmdStopAll()
+			return a, tea.Batch(a.progress.Init(), a.retry)
 		}
 		a.screen = screenMain
 		return a, nil
@@ -1075,14 +1075,14 @@ func (a App) updateConfirmCreate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		title := "Launching VM..."
 		if a.editMode {
 			title = "Updating VM..."
-			a.tunnelMgr.StopAll(cfg.VMName)
 			a.editMode = false
 		}
 
 		a.bgTitle = title
 		a.progress = newProgressModel(title)
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdLaunchVM(cfg))
+		a.retry = a.cmdLaunchVM(cfg)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 	}
 
 	return a, cmd
@@ -1110,8 +1110,8 @@ func (a App) refreshVMList() (App, tea.Cmd) {
 	a.screen = screenMain
 	a.activeTab = tabInstances
 	a.vmlist.loading = true
-	a.vmlist.refreshStart = time.Now()
-	return a, tea.Batch(loadVMList, a.vmlist.spinner.Tick)
+		a.vmlist.refreshStart = time.Now()
+	return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick)
 }
 
 // --- VM List ---
@@ -1132,13 +1132,13 @@ func (a App) updateVMList(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		if msg.action == actionLaunch {
-			a.config = newConfigModel()
+			a.config = newConfigModel(a.core)
 			a.screen = screenConfig
 			return a, a.config.Init()
 		}
 		if msg.action == actionInfo {
 			a.activeConfig = msg.cfg
-			a.status = newStatusModel(msg.cfg, a.tunnelMgr.ActivePIDsForVM(msg.cfg.VMName), a.findVMAttachedDisks(msg.cfg.VMName), "")
+			a.status = newStatusModel(msg.cfg, a.core.VMTunnels(msg.cfg.VMName), a.findVMAttachedDisks(msg.cfg.VMName), "")
 			a.screen = screenStatus
 			return a, nil
 		}
@@ -1155,7 +1155,7 @@ func (a App) updateVMList(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.action == actionEdit {
 			a.editMode = true
 			a.activeConfig = msg.cfg
-			a.config = newEditConfigModel(msg.cfg)
+			a.config = newEditConfigModel(a.core, msg.cfg)
 			a.screen = screenConfig
 			return a, a.config.Init()
 		}
@@ -1215,12 +1215,12 @@ func (a App) updateDiskList(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (a App) dispatchDiskAction(action diskAction, disk diskEntry) (tea.Model, tea.Cmd) {
 	switch action {
 	case actionDiskCreate:
-		a.diskForm = newDiskCreateModel()
+		a.diskForm = newDiskCreateModel(a.core.GCloud.Project(context.Background()))
 		a.screen = screenDiskCreate
 		return a, a.diskForm.Init()
 
 	case actionDiskImport:
-		a.diskImport = newDiskImportModel()
+		a.diskImport = newDiskImportModel(a.core.GCloud.Project(context.Background()))
 		a.screen = screenDiskImport
 		return a, a.diskImport.Init()
 
@@ -1252,7 +1252,7 @@ func (a App) dispatchDiskAction(action diskAction, disk diskEntry) (tea.Model, t
 		a.disklist.refreshStart = time.Now()
 		a.disklist.loadingText = "Checking running instances..."
 		a.activeDisk = disk
-		return a, tea.Batch(a.disklist.spinner.Tick, loadRunningVMs(disk))
+		return a, tea.Batch(a.disklist.spinner.Tick, a.loadRunningVMs(disk))
 
 	case actionDiskDetach:
 		if len(disk.status.Users) == 0 {
@@ -1297,7 +1297,6 @@ func (a App) dispatchDiskAction(action diskAction, disk diskEntry) (tea.Model, t
 	return a, nil
 }
 
-// vmsInZone returns names of managed VMs in the given zone.
 // findVMAttachedDisks returns the attached disk names for a VM from the already-loaded vmlist.
 func (a App) findVMAttachedDisks(vmName string) []string {
 	for _, vm := range a.vmlist.vms {
@@ -1308,107 +1307,38 @@ func (a App) findVMAttachedDisks(vmName string) []string {
 	return nil
 }
 
-func vmsInZone(zone string) []string {
-	names, _ := vmsInZoneWithUsers(zone)
-	return names
-}
-
-// loadRunningVMs returns a tea.Cmd that checks for running VMs in the background.
 // loadDisksForVM returns a tea.Cmd that finds managed disks in the same project/zone as the VM.
 func loadDisksForVM(vmCfg config.Config) tea.Cmd {
 	return func() tea.Msg {
-		diskNames := config.ListDisks()
+		disks, _ := core.DisksForVM(vmCfg.VMName)
 		var names []string
 		cfgs := make(map[string]config.DiskConfig)
-		for _, name := range diskNames {
-			tfvarsPath := filepath.Join(config.DiskDir(name), "terraform.tfvars")
-			cfg, err := config.LoadDiskTFVars(tfvarsPath)
-			if err != nil {
-				continue
-			}
-			if cfg.ProjectID == vmCfg.ProjectID && cfg.Zone == vmCfg.Zone {
-				names = append(names, cfg.Name)
-				cfgs[cfg.Name] = cfg
-			}
+		for _, d := range disks {
+			names = append(names, d.Name)
+			cfgs[d.Name] = d
 		}
 		return vmAttachDisksReadyMsg{vmCfg: vmCfg, diskNames: names, diskCfgs: cfgs}
 	}
 }
 
-func loadRunningVMs(disk diskEntry) tea.Cmd {
+// loadRunningVMs returns a tea.Cmd that checks for running VMs in the background.
+func (a *App) loadRunningVMs(disk diskEntry) tea.Cmd {
 	return func() tea.Msg {
-		vmNames, vmUsernames, vmProjectIDs := runningVMsInZoneAndProject(disk.cfg.Zone, disk.cfg.ProjectID)
-		return diskAttachReadyMsg{
+		msg := diskAttachReadyMsg{
 			disk:         disk,
-			vmNames:      vmNames,
-			vmUsernames:  vmUsernames,
-			vmProjectIDs: vmProjectIDs,
+			vmUsernames:  make(map[string]string),
+			vmProjectIDs: make(map[string]string),
 			formatted:    disk.cfg.Formatted == "true",
 		}
-	}
-}
-
-// runningVMsInZoneAndProject returns names, usernames, and project IDs of running VMs
-// in the given zone and project. GCP requires disk and instance to be in the same project.
-func runningVMsInZoneAndProject(zone, projectID string) ([]string, map[string]string, map[string]string) {
-	names := config.ListProjects()
-
-	// Load configs and filter by zone + project (local, fast)
-	var candidates []config.Config
-	for _, name := range names {
-		tfvarsPath := filepath.Join(config.ProjectDir(name), "terraform.tfvars")
-		cfg, err := config.LoadTFVars(tfvarsPath)
-		if err != nil {
-			continue
+		vms, _ := a.core.VMsForDisk(context.Background(), disk.cfg.Name)
+		for _, vm := range vms {
+			name := vm.Config.VMName
+			msg.vmNames = append(msg.vmNames, name)
+			msg.vmUsernames[name] = vm.Config.Username
+			msg.vmProjectIDs[name] = vm.Config.ProjectID
 		}
-		if cfg.Zone == zone && cfg.ProjectID == projectID {
-			candidates = append(candidates, cfg)
-		}
+		return msg
 	}
-
-	// Query all statuses concurrently
-	statuses := make([]string, len(candidates))
-	var wg sync.WaitGroup
-	for i, cfg := range candidates {
-		wg.Add(1)
-		go func(idx int, cfg config.Config) {
-			defer wg.Done()
-			statuses[idx] = gcloud.InstanceStatus(cfg.VMName, cfg.ProjectID, cfg.Zone)
-		}(i, cfg)
-	}
-	wg.Wait()
-
-	// Collect running VMs
-	var result []string
-	usernames := make(map[string]string)
-	projectIDs := make(map[string]string)
-	for i, cfg := range candidates {
-		if statuses[i] == "RUNNING" {
-			result = append(result, cfg.VMName)
-			usernames[cfg.VMName] = cfg.Username
-			projectIDs[cfg.VMName] = cfg.ProjectID
-		}
-	}
-	return result, usernames, projectIDs
-}
-
-// vmsInZoneWithUsers returns VM names and a map of vmName→username for VMs in the given zone.
-func vmsInZoneWithUsers(zone string) ([]string, map[string]string) {
-	names := config.ListProjects()
-	var result []string
-	usernames := make(map[string]string)
-	for _, name := range names {
-		tfvarsPath := filepath.Join(config.ProjectDir(name), "terraform.tfvars")
-		cfg, err := config.LoadTFVars(tfvarsPath)
-		if err != nil {
-			continue
-		}
-		if cfg.Zone == zone {
-			result = append(result, cfg.VMName)
-			usernames[cfg.VMName] = cfg.Username
-		}
-	}
-	return result, usernames
 }
 
 // refreshDiskList switches to the disk list tab and triggers a reload.
@@ -1418,8 +1348,8 @@ func (a App) refreshDiskList() (App, tea.Cmd) {
 	a.disklist.loading = true
 	a.disklist.refreshStart = time.Now()
 	a.vmlist.loading = true
-	a.vmlist.refreshStart = time.Now()
-	return a, tea.Batch(loadDiskList, a.disklist.spinner.Tick, loadVMList, a.vmlist.spinner.Tick)
+		a.vmlist.refreshStart = time.Now()
+	return a, tea.Batch(a.disklist.load, a.disklist.spinner.Tick, a.vmlist.load, a.vmlist.spinner.Tick)
 }
 
 // --- File Transfer Screens ---
@@ -1431,13 +1361,13 @@ func (a App) updateTransfer(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case transferFormDoneMsg:
 		a.activeConfig = msg.cfg
-		a.activeTransfer = msg.spec
 		a.bgRunning = true
 		a.bgSourceTab = tabInstances
 		a.bgTitle = "Copying files..."
 		a.progress = newProgressModel("Copying files...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdTransfer(msg.cfg, msg.spec))
+		a.retry = a.cmdTransfer(msg.cfg, msg.spec)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case transferFormCancelMsg:
 		a, cmd = a.refreshVMList()
@@ -1453,9 +1383,9 @@ func (a App) updateTransferTunnel(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case transferTunnelCloseMsg:
-		a.tunnelMgr.StopTransferTunnels()
+		a.core.CloseTransferTunnels()
 		a, cmd = a.refreshVMList()
-		a.vmlist.flashMsg = fmt.Sprintf("Transfer tunnel for %s closed", msg.cfg.VMName)
+		a.vmlist.flashMsg = fmt.Sprintf("Transfer tunnel for %s closed", msg.vm)
 		a.vmlist.flashIsError = false
 		return a, cmd
 
@@ -1469,26 +1399,9 @@ func (a App) updateTransferTunnel(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // cmdTransfer runs a single scp transfer, streaming gcloud/scp output into the
 // progress log.
-func (a *App) cmdTransfer(cfg config.Config, spec gcloud.TransferSpec) tea.Cmd {
+func (a *App) cmdTransfer(cfg config.Config, spec core.TransferSpec) tea.Cmd {
 	return func() tea.Msg {
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-
-		a.program.Send(logLineMsg(gcloud.DescribeTransfer(cfg, spec)))
-
-		cmd := gcloud.SCPCommand(cfg, spec)
-		lw := newLogWriter(a.program)
-		cmd.Stdout = lw
-		cmd.Stderr = lw
-
-		err := cmd.Run()
-		lw.Flush()
-
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("copy failed: %w", err)}
-		}
-		return progressDoneMsg{}
+		return opDone(a.core.Transfer(context.Background(), cfg.VMName, spec))
 	}
 }
 
@@ -1496,24 +1409,16 @@ func (a *App) cmdTransfer(cfg config.Config, spec gcloud.TransferSpec) tea.Cmd {
 // off to the panel that shows the generated scp/rsync/sftp commands.
 func (a *App) cmdStartTransferTunnel(cfg config.Config) tea.Cmd {
 	return func() tea.Msg {
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
+		t, err := a.core.OpenTransferTunnel(context.Background(), cfg.VMName)
+		if err != nil {
+			return opDone(err)
 		}
-
-		port := a.tunnelMgr.FreeTransferPort(2222)
-		a.program.Send(logLineMsg(fmt.Sprintf("Opening IAP tunnel localhost:%s → %s:22 ...", port, cfg.VMName)))
-
-		if err := a.tunnelMgr.StartTransferTunnel(cfg, port); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("open transfer tunnel: %w", err)}
-		}
-
-		return transferTunnelReadyMsg{cfg: cfg, port: port}
+		return transferTunnelReadyMsg{tunnel: t}
 	}
 }
 
 type transferTunnelReadyMsg struct {
-	cfg  config.Config
-	port string
+	tunnel core.TransferTunnel
 }
 
 // --- Disk Create Screen ---
@@ -1530,7 +1435,8 @@ func (a App) updateDiskCreate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.bgTitle = "Creating data disk..."
 		a.progress = newProgressModel("Creating data disk...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdCreateDisk(cfg))
+		a.retry = a.cmdCreateDisk(cfg)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case diskFormCancelMsg:
 		a, cmd = a.refreshDiskList()
@@ -1554,7 +1460,8 @@ func (a App) updateDiskImportScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.bgTitle = "Importing disk..."
 		a.progress = newProgressModel("Importing disk...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdImportDisk(cfg))
+		a.retry = a.cmdImportDisk(cfg)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case diskImportCancelMsg:
 		a, cmd = a.refreshDiskList()
@@ -1634,7 +1541,8 @@ func (a App) updateDiskConfirmDeleteName(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.bgTitle = "Deleting data disk..."
 		a.progress = newProgressModel("Deleting data disk...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdDeleteDisk(a.activeDisk.cfg))
+		a.retry = a.cmdDeleteDisk(a.activeDisk.cfg.Name)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 	}
 
 	return a, cmd
@@ -1658,7 +1566,8 @@ func (a App) updateDiskResizeScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.bgTitle = "Resizing data disk..."
 		a.progress = newProgressModel("Resizing data disk...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdResizeDisk(cfg))
+		a.retry = a.cmdResizeDisk(cfg)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case diskResizeCancelMsg:
 		a, cmd = a.refreshDiskList()
@@ -1703,7 +1612,8 @@ func (a App) updateDiskAttachScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.bgTitle = "Attaching and mounting disk..."
 			a.progress = newProgressModel("Attaching and mounting disk...")
 			a.screen = screenProgress
-			return a, tea.Batch(a.progress.Init(), a.cmdAttachDisk(done))
+			a.retry = a.cmdAttachDisk(done)
+			return a, tea.Batch(a.progress.Init(), a.retry)
 		}
 		// VM-tab flow — show separate mount options form with correct disk name
 		a.diskAttach.fields.mountPoint = fmt.Sprintf("/mnt/disks/%s", done.diskCfg.Name)
@@ -1746,7 +1656,8 @@ func (a App) updateDiskAttachConfirm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.bgTitle = "Attaching disk..."
 			a.progress = newProgressModel("Attaching disk...")
 			a.screen = screenProgress
-			return a, tea.Batch(a.progress.Init(), a.cmdAttachDisk(done))
+			a.retry = a.cmdAttachDisk(done)
+			return a, tea.Batch(a.progress.Init(), a.retry)
 		}
 		// User declined — back to Form 1
 		a.diskAttach.rebuildForm()
@@ -1780,7 +1691,8 @@ func (a App) updateDiskMountOptionsScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.bgTitle = "Attaching and mounting disk..."
 		a.progress = newProgressModel("Attaching and mounting disk...")
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdAttachDisk(f))
+		a.retry = a.cmdAttachDisk(f)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case diskMountOptionsBackMsg:
 		// Go back to Form 1 (attach form) with previous selections preserved
@@ -1816,7 +1728,8 @@ func (a App) updateDiskDetachFromVMScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.progress = newProgressModel(a.bgTitle)
 		a.screen = screenProgress
-		return a, tea.Batch(a.progress.Init(), a.cmdDetachDisksFromVM(done.vmCfg, done.diskCfgs))
+		a.retry = a.cmdDetachDisksFromVM(done.vmCfg.VMName, done.diskCfgs)
+		return a, tea.Batch(a.progress.Init(), a.retry)
 
 	case diskDetachFromVMCancelMsg:
 		a.screen = screenMain
@@ -1850,12 +1763,14 @@ func (a App) updateDiskDetachScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.bgTitle = fmt.Sprintf("Detaching disk from %d instances...", len(a.activeDisk.status.Users))
 				a.progress = newProgressModel(a.bgTitle)
 				a.screen = screenProgress
-				return a, tea.Batch(a.progress.Init(), a.cmdDetachDiskFromAll(a.activeDisk.cfg, a.activeDisk.status.Users))
+				a.retry = a.cmdDetachDiskFromAll(a.activeDisk.cfg.Name)
+				return a, tea.Batch(a.progress.Init(), a.retry)
 			}
 			a.bgTitle = "Detaching disk..."
 			a.progress = newProgressModel("Detaching disk...")
 			a.screen = screenProgress
-			return a, tea.Batch(a.progress.Init(), a.cmdDetachDisk(a.activeDisk.cfg, *a.detachInstance))
+			a.retry = a.cmdDetachDisk(a.activeDisk.cfg.Name, *a.detachInstance)
+			return a, tea.Batch(a.progress.Init(), a.retry)
 		}
 		a.screen = screenMain
 		return a, nil
@@ -1870,218 +1785,50 @@ func (a App) viewDiskDetach() string {
 
 // --- Commands ---
 
+// opDone turns the outcome of a core operation into the message that ends it, or
+// into one that logs the user in and tries again.
+func opDone(err error) tea.Msg {
+	var auth *core.AuthError
+	if errors.As(err, &auth) {
+		return authNeededMsg{kind: string(auth.Kind)}
+	}
+	return progressDoneMsg{err: err}
+}
+
 func (a *App) cmdLaunchVM(cfg config.Config) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-		if !gcloud.HasADC() {
-			return authNeededMsg{kind: "adc"}
-		}
-		a.program.Send(logLineMsg("GCP authentication verified."))
-
-		projDir := config.ProjectDir(cfg.VMName)
-
-		// Write main.tf
-		if err := os.MkdirAll(projDir, 0o755); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create project dir: %w", err)}
-		}
-		mainTFPath := filepath.Join(projDir, "main.tf")
-		if err := os.WriteFile(mainTFPath, []byte(a.embeddedMainTF), 0o644); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write main.tf: %w", err)}
-		}
-
-		// Write terraform.tfvars
-		tfvarsPath := filepath.Join(projDir, "terraform.tfvars")
-		if err := config.WriteTFVars(tfvarsPath, cfg); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write tfvars: %w", err)}
-		}
-
-		// Ensure terraform is installed
-		a.program.Send(logLineMsg("Checking Terraform installation..."))
-		ctx := context.Background()
-		execPath, err := tf.EnsureInstalled(ctx)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("install terraform: %w", err)}
-		}
-		a.program.Send(logLineMsg(fmt.Sprintf("Terraform: %s", execPath)))
-
-		// Create runner
-		runner, err := tf.NewRunner(projDir, execPath)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create runner: %w", err)}
-		}
-
-		lw := newLogWriter(a.program)
-		runner.SetOutput(lw, lw)
-
-		// Init
-		a.program.Send(logLineMsg("Running terraform init..."))
-		if err := runner.Init(ctx); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("terraform init: %w", err)}
-		}
-
-		// Apply
-		a.program.Send(logLineMsg("Running terraform apply..."))
-		if err := runner.Apply(ctx); err != nil {
-			lw.Flush()
-			return progressDoneMsg{err: fmt.Errorf("terraform apply: %w", err)}
-		}
-		lw.Flush()
-
-		// Only start tunnels if the instance is running
-		status := gcloud.InstanceStatus(cfg.VMName, cfg.ProjectID, cfg.Zone)
-		if status == "RUNNING" {
-			a.program.Send(logLineMsg("Waiting for SSH to become available..."))
-			if err := gcloud.WaitForSSH(cfg, 120*time.Second, func(attempt int, elapsed time.Duration) {
-				a.program.Send(logLineMsg(fmt.Sprintf("  SSH not ready yet (attempt %d, %.0fs elapsed), retrying...", attempt, elapsed.Seconds())))
-			}); err != nil {
-				a.program.Send(logLineMsg(fmt.Sprintf("Warning: SSH readiness check failed: %v", err)))
-				a.program.Send(logLineMsg("Attempting tunnels anyway..."))
-			}
-			a.program.Send(logLineMsg("Starting SSH tunnels..."))
-			for _, pp := range cfg.PortMappings() {
-				if err := a.tunnelMgr.StartTunnel(cfg, pp); err != nil {
-					a.program.Send(logLineMsg(fmt.Sprintf("Warning: tunnel %s:%s failed: %v", pp.Local, pp.Remote, err)))
-				} else {
-					a.program.Send(logLineMsg(fmt.Sprintf("Tunnel %s:%s started", pp.Local, pp.Remote)))
-				}
-			}
-		} else {
-			a.program.Send(logLineMsg(fmt.Sprintf("Instance is %s — skipping tunnel setup.", status)))
-		}
-
-		return progressDoneMsg{err: nil}
+		_, err := a.core.ApplyVM(context.Background(), cfg)
+		return opDone(err)
 	}
 }
 
 func (a *App) cmdStartTunnels() tea.Cmd {
+	name := a.activeConfig.VMName
 	return func() tea.Msg {
-		cfg := a.activeConfig
-
-		status := gcloud.InstanceStatus(cfg.VMName, cfg.ProjectID, cfg.Zone)
-
-		if status != "RUNNING" {
-			a.program.Send(logLineMsg("Starting instance..."))
-			if err := gcloud.StartInstance(cfg); err != nil {
-				return progressDoneMsg{err: err}
-			}
-			a.program.Send(logLineMsg("Instance started."))
-		}
-
-		// Use a generous budget even when the instance is already RUNNING: the
-		// first SSH connection can take a while (gcloud key propagation, IAP
-		// warm-up, and the VM may still be booting — main.tf resets it once
-		// after creation). SSH that's already up connects on the first attempt,
-		// so this only adds patience when it's genuinely needed.
-		sshTimeout := 120 * time.Second
-		a.program.Send(logLineMsg("Waiting for SSH to become available..."))
-		if err := gcloud.WaitForSSH(cfg, sshTimeout, func(attempt int, elapsed time.Duration) {
-			a.program.Send(logLineMsg(fmt.Sprintf("  SSH not ready yet (attempt %d, %.0fs elapsed), retrying...", attempt, elapsed.Seconds())))
-		}); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("SSH not available: %w", err)}
-		}
-		a.program.Send(logLineMsg("SSH is ready."))
-
-		a.program.Send(logLineMsg("Starting SSH tunnels..."))
-		for _, pp := range cfg.PortMappings() {
-			if err := a.tunnelMgr.StartTunnel(cfg, pp); err != nil {
-				a.program.Send(logLineMsg(fmt.Sprintf("Warning: tunnel %s:%s failed: %v", pp.Local, pp.Remote, err)))
-			} else {
-				a.program.Send(logLineMsg(fmt.Sprintf("Tunnel %s:%s started", pp.Local, pp.Remote)))
-			}
-		}
-
-		return progressDoneMsg{err: nil}
+		_, err := a.core.StartVM(context.Background(), name)
+		return opDone(err)
 	}
 }
 
 func (a *App) cmdStopVM() tea.Cmd {
+	name := a.activeConfig.VMName
 	return func() tea.Msg {
-		cfg := a.activeConfig
-
-		a.program.Send(logLineMsg("Stopping instance..."))
-		if err := gcloud.StopInstance(cfg); err != nil {
-			return progressDoneMsg{err: err}
-		}
-		a.program.Send(logLineMsg("Instance stopped."))
-
-		return progressDoneMsg{err: nil}
+		return opDone(a.core.StopVM(context.Background(), name))
 	}
 }
 
 func (a *App) cmdStopAll() tea.Cmd {
-	// Snapshot VMs to avoid race with background refresh
-	vms := make([]vmEntry, len(a.vmlist.vms))
-	copy(vms, a.vmlist.vms)
 	return func() tea.Msg {
-		// Stop all tunnels for every VM
-		for _, vm := range vms {
-			a.tunnelMgr.StopAll(vm.cfg.VMName)
-			a.program.Send(logLineMsg(fmt.Sprintf("Stopped tunnels for %s", vm.cfg.VMName)))
-		}
-
-		// Stop all running instances
-		for _, vm := range vms {
-			if vm.status != "RUNNING" {
-				continue
-			}
-			a.program.Send(logLineMsg(fmt.Sprintf("Stopping instance %s...", vm.cfg.VMName)))
-			if err := gcloud.StopInstance(vm.cfg); err != nil {
-				a.program.Send(logLineMsg(fmt.Sprintf("Warning: failed to stop %s: %v", vm.cfg.VMName, err)))
-			} else {
-				a.program.Send(logLineMsg(fmt.Sprintf("Instance %s stopped.", vm.cfg.VMName)))
-			}
-		}
-
-		return progressDoneMsg{err: nil}
+		// Failures of single VMs are already in the log.
+		_, err := a.core.StopAll(context.Background())
+		return opDone(err)
 	}
 }
 
 func (a *App) cmdDestroyVM() tea.Cmd {
+	name := a.activeConfig.VMName
 	return func() tea.Msg {
-		cfg := a.activeConfig
-		projDir := config.ProjectDir(cfg.VMName)
-
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-		if !gcloud.HasADC() {
-			return authNeededMsg{kind: "adc"}
-		}
-		a.program.Send(logLineMsg("GCP authentication verified."))
-
-		ctx := context.Background()
-		execPath, err := tf.EnsureInstalled(ctx)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("install terraform: %w", err)}
-		}
-
-		runner, err := tf.NewRunner(projDir, execPath)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create runner: %w", err)}
-		}
-
-		lw := newLogWriter(a.program)
-		runner.SetOutput(lw, lw)
-
-		a.program.Send(logLineMsg("Running terraform destroy..."))
-		if err := runner.Init(ctx); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("terraform init: %w", err)}
-		}
-		if err := runner.Destroy(ctx); err != nil {
-			lw.Flush()
-			return progressDoneMsg{err: fmt.Errorf("terraform destroy: %w", err)}
-		}
-		lw.Flush()
-
-		// Clean up project directory
-		a.program.Send(logLineMsg("Cleaning up project directory..."))
-		_ = os.RemoveAll(projDir)
-
-		return progressDoneMsg{err: nil}
+		return opDone(a.core.DestroyVM(context.Background(), name))
 	}
 }
 
@@ -2089,483 +1836,78 @@ func (a *App) cmdDestroyVM() tea.Cmd {
 
 func (a *App) cmdCreateDisk(cfg config.DiskConfig) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-		if !gcloud.HasADC() {
-			return authNeededMsg{kind: "adc"}
-		}
-		a.program.Send(logLineMsg("GCP authentication verified."))
-
-		diskDir := config.DiskDir(cfg.Name)
-
-		// Write disk.tf
-		if err := os.MkdirAll(diskDir, 0o755); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create disk dir: %w", err)}
-		}
-		diskTFPath := filepath.Join(diskDir, "main.tf")
-		if err := os.WriteFile(diskTFPath, []byte(a.embeddedDiskTF), 0o644); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write disk main.tf: %w", err)}
-		}
-
-		// Write terraform.tfvars
-		tfvarsPath := filepath.Join(diskDir, "terraform.tfvars")
-		if err := config.WriteDiskTFVars(tfvarsPath, cfg); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write disk tfvars: %w", err)}
-		}
-
-		// Ensure terraform is installed
-		a.program.Send(logLineMsg("Checking Terraform installation..."))
-		ctx := context.Background()
-		execPath, err := tf.EnsureInstalled(ctx)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("install terraform: %w", err)}
-		}
-
-		// Create runner
-		runner, err := tf.NewRunner(diskDir, execPath)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create runner: %w", err)}
-		}
-
-		lw := newLogWriter(a.program)
-		runner.SetOutput(lw, lw)
-
-		// Init
-		a.program.Send(logLineMsg("Running terraform init..."))
-		if err := runner.Init(ctx); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("terraform init: %w", err)}
-		}
-
-		// Apply
-		a.program.Send(logLineMsg("Running terraform apply..."))
-		if err := runner.Apply(ctx); err != nil {
-			lw.Flush()
-			return progressDoneMsg{err: fmt.Errorf("terraform apply: %w", err)}
-		}
-		lw.Flush()
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Data disk '%s' created successfully.", cfg.Name)))
-		return progressDoneMsg{err: nil}
+		return opDone(a.core.CreateDisk(context.Background(), cfg))
 	}
 }
 
 func (a *App) cmdImportDisk(cfg config.DiskConfig) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-		if !gcloud.HasADC() {
-			return authNeededMsg{kind: "adc"}
-		}
-		a.program.Send(logLineMsg("GCP authentication verified."))
-
-		// Verify the disk exists in GCP
-		a.program.Send(logLineMsg(fmt.Sprintf("Verifying disk '%s' exists in %s/%s...", cfg.Name, cfg.ProjectID, cfg.Zone)))
-		if !gcloud.DiskExists(cfg.Name, cfg.ProjectID, cfg.Zone) {
-			return progressDoneMsg{err: fmt.Errorf("disk '%s' not found in project '%s' zone '%s'", cfg.Name, cfg.ProjectID, cfg.Zone)}
-		}
-
-		// Get current disk info to populate config
-		status := gcloud.GetDiskStatus(cfg.Name, cfg.ProjectID, cfg.Zone)
-		if status.SizeGB != "" {
-			cfg.SizeGB = status.SizeGB
-		}
-		if status.DiskType != "" {
-			cfg.DiskType = status.DiskType
-		}
-
-		diskDir := config.DiskDir(cfg.Name)
-
-		// Write disk.tf
-		if err := os.MkdirAll(diskDir, 0o755); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create disk dir: %w", err)}
-		}
-		diskTFPath := filepath.Join(diskDir, "main.tf")
-		if err := os.WriteFile(diskTFPath, []byte(a.embeddedDiskTF), 0o644); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write disk main.tf: %w", err)}
-		}
-
-		// Write terraform.tfvars
-		tfvarsPath := filepath.Join(diskDir, "terraform.tfvars")
-		if err := config.WriteDiskTFVars(tfvarsPath, cfg); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write disk tfvars: %w", err)}
-		}
-
-		// Ensure terraform is installed
-		a.program.Send(logLineMsg("Checking Terraform installation..."))
-		ctx := context.Background()
-		execPath, err := tf.EnsureInstalled(ctx)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("install terraform: %w", err)}
-		}
-
-		// Create runner
-		runner, err := tf.NewRunner(diskDir, execPath)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create runner: %w", err)}
-		}
-
-		lw := newLogWriter(a.program)
-		runner.SetOutput(lw, lw)
-
-		// Init
-		a.program.Send(logLineMsg("Running terraform init..."))
-		if err := runner.Init(ctx); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("terraform init: %w", err)}
-		}
-
-		// Import
-		importID := fmt.Sprintf("projects/%s/zones/%s/disks/%s", cfg.ProjectID, cfg.Zone, cfg.Name)
-		a.program.Send(logLineMsg(fmt.Sprintf("Running terraform import for %s...", importID)))
-		if err := runner.Import(ctx, "google_compute_disk.data", importID); err != nil {
-			lw.Flush()
-			return progressDoneMsg{err: fmt.Errorf("terraform import: %w", err)}
-		}
-		lw.Flush()
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Disk '%s' imported and now managed by vmup.", cfg.Name)))
-		return progressDoneMsg{err: nil}
+		_, err := a.core.ImportDisk(context.Background(), cfg)
+		return opDone(err)
 	}
 }
 
-func (a *App) cmdDeleteDisk(cfg config.DiskConfig) tea.Cmd {
+func (a *App) cmdDeleteDisk(name string) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-		if !gcloud.HasADC() {
-			return authNeededMsg{kind: "adc"}
-		}
-		a.program.Send(logLineMsg("GCP authentication verified."))
-
-		diskDir := config.DiskDir(cfg.Name)
-
-		// Rewrite main.tf without prevent_destroy
-		diskTFPath := filepath.Join(diskDir, "main.tf")
-		a.program.Send(logLineMsg("Removing prevent_destroy lifecycle rule..."))
-		if err := os.WriteFile(diskTFPath, []byte(a.embeddedDiskDeletable), 0o644); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write deletable disk tf: %w", err)}
-		}
-
-		// Ensure terraform is installed
-		ctx := context.Background()
-		execPath, err := tf.EnsureInstalled(ctx)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("install terraform: %w", err)}
-		}
-
-		// Create runner
-		runner, err := tf.NewRunner(diskDir, execPath)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create runner: %w", err)}
-		}
-
-		lw := newLogWriter(a.program)
-		runner.SetOutput(lw, lw)
-
-		// Apply to update lifecycle (remove prevent_destroy)
-		a.program.Send(logLineMsg("Running terraform apply to update lifecycle..."))
-		if err := runner.Init(ctx); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("terraform init: %w", err)}
-		}
-		if err := runner.Apply(ctx); err != nil {
-			lw.Flush()
-			return progressDoneMsg{err: fmt.Errorf("terraform apply: %w", err)}
-		}
-
-		// Now destroy
-		a.program.Send(logLineMsg("Running terraform destroy..."))
-		if err := runner.Destroy(ctx); err != nil {
-			lw.Flush()
-			return progressDoneMsg{err: fmt.Errorf("terraform destroy: %w", err)}
-		}
-		lw.Flush()
-
-		// Clean up disk directory
-		a.program.Send(logLineMsg("Cleaning up disk directory..."))
-		_ = os.RemoveAll(diskDir)
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Data disk '%s' deleted.", cfg.Name)))
-		return progressDoneMsg{err: nil}
+		return opDone(a.core.DeleteDisk(context.Background(), name))
 	}
 }
 
 func (a *App) cmdResizeDisk(cfg config.DiskConfig) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-		if !gcloud.HasADC() {
-			return authNeededMsg{kind: "adc"}
-		}
-		a.program.Send(logLineMsg("GCP authentication verified."))
-
-		diskDir := config.DiskDir(cfg.Name)
-
-		// Update terraform.tfvars with new size
-		tfvarsPath := filepath.Join(diskDir, "terraform.tfvars")
-		if err := config.WriteDiskTFVars(tfvarsPath, cfg); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("write disk tfvars: %w", err)}
-		}
-
-		// Ensure terraform is installed
-		ctx := context.Background()
-		execPath, err := tf.EnsureInstalled(ctx)
+		size, err := strconv.Atoi(cfg.SizeGB)
 		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("install terraform: %w", err)}
+			return progressDoneMsg{err: err}
 		}
-
-		// Create runner
-		runner, err := tf.NewRunner(diskDir, execPath)
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("create runner: %w", err)}
-		}
-
-		lw := newLogWriter(a.program)
-		runner.SetOutput(lw, lw)
-
-		// Apply
-		a.program.Send(logLineMsg("Running terraform apply to resize disk..."))
-		if err := runner.Init(ctx); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("terraform init: %w", err)}
-		}
-		if err := runner.Apply(ctx); err != nil {
-			lw.Flush()
-			return progressDoneMsg{err: fmt.Errorf("terraform apply: %w", err)}
-		}
-		lw.Flush()
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Disk '%s' resized to %s GB.", cfg.Name, cfg.SizeGB)))
-		return progressDoneMsg{err: nil}
+		return opDone(a.core.ResizeDisk(context.Background(), cfg.Name, size))
 	}
 }
 
 func (a *App) cmdAttachDisk(opts diskAttachDoneMsg) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-
-		// Step 1: GCP-level attach
-		a.program.Send(logLineMsg(fmt.Sprintf("Attaching disk '%s' to instance '%s' (mode: %s)...", opts.diskCfg.Name, opts.instanceName, opts.mode)))
-		if err := gcloud.AttachDisk(opts.instanceProjectID, opts.instanceName, opts.diskCfg.Name, opts.diskCfg.Zone, opts.mode); err != nil {
-			return progressDoneMsg{err: err}
-		}
-		a.program.Send(logLineMsg(fmt.Sprintf("Disk '%s' attached to '%s'.", opts.diskCfg.Name, opts.instanceName)))
-
-		if !opts.mount {
-			return progressDoneMsg{err: nil}
-		}
-
-		// Build a config.Config for SSH commands to the target VM
-		vmCfg := config.Config{
-			VMName:    opts.instanceName,
-			ProjectID: opts.instanceProjectID,
-			Zone:      opts.diskCfg.Zone,
-		}
-
-		// Step 2: Wait for SSH
-		a.program.Send(logLineMsg("Waiting for SSH access..."))
-		if err := gcloud.WaitForSSH(vmCfg, 60*time.Second, func(attempt int, elapsed time.Duration) {
-			a.program.Send(logLineMsg(fmt.Sprintf("  SSH not ready yet (attempt %d), retrying...", attempt)))
-		}); err != nil {
-			a.program.Send(logLineMsg(fmt.Sprintf("Warning: SSH not available: %v. Disk is attached but not mounted.", err)))
-			return progressDoneMsg{err: fmt.Errorf("disk attached but mount failed: SSH unavailable: %w", err)}
-		}
-
-		// Step 3: Find the device path (may take a few seconds to appear)
-		a.program.Send(logLineMsg("Finding disk device..."))
-		device, err := gcloud.FindDiskDevice(vmCfg, opts.diskCfg.Name, func(attempt int) {
-			a.program.Send(logLineMsg(fmt.Sprintf("  Device not ready yet (attempt %d), retrying...", attempt)))
+		_, err := a.core.AttachDisk(context.Background(), core.AttachOptions{
+			Disk:       opts.diskCfg.Name,
+			VM:         opts.instanceName,
+			Mode:       opts.mode,
+			Mount:      opts.mount,
+			MountPoint: opts.mountPoint,
+			// The form offers formatting whatever the mode.
+			Format: opts.formatDisk && opts.mount && opts.mode != "ro",
+			FSType: opts.fsType,
+			Owner:  opts.owner,
 		})
-		if err != nil {
-			return progressDoneMsg{err: fmt.Errorf("disk attached but mount failed: %w", err)}
-		}
-		a.program.Send(logLineMsg(fmt.Sprintf("Disk device: %s", device)))
-
-		// Step 4: Format if needed (skip for read-only — can't write to ro block device)
-		if opts.mode == "ro" {
-			// Verify the disk has a filesystem — can't mount a blank disk even in ro mode
-			hasFS, _ := gcloud.CheckFilesystem(vmCfg, device)
-			if !hasFS {
-				a.program.Send(logLineMsg("Disk has no filesystem and cannot be formatted in read-only mode."))
-				a.program.Send(logLineMsg("Attach in read/write mode first to format the disk."))
-				return progressDoneMsg{err: fmt.Errorf("disk attached but cannot mount: no filesystem (format requires read/write mode)")}
-			}
-			a.program.Send(logLineMsg("Read-only mode — skipping format."))
-		} else {
-			a.program.Send(logLineMsg(fmt.Sprintf("Checking filesystem on %s...", device)))
-			hasFS, _ := gcloud.CheckFilesystem(vmCfg, device)
-
-			needsFormat := opts.formatDisk || !hasFS
-			if needsFormat {
-				if hasFS && opts.formatDisk {
-					a.program.Send(logLineMsg("Warning: disk already has a filesystem — formatting as requested."))
-				} else if !hasFS {
-					a.program.Send(logLineMsg("Disk has no filesystem — formatting is required."))
-				}
-				a.program.Send(logLineMsg(fmt.Sprintf("Formatting %s as %s...", device, opts.fsType)))
-				if err := gcloud.FormatDisk(vmCfg, device, opts.fsType); err != nil {
-					return progressDoneMsg{err: fmt.Errorf("disk attached but format failed: %w", err)}
-				}
-				a.program.Send(logLineMsg("Format complete."))
-
-				// Save formatted state
-				opts.diskCfg.Formatted = "true"
-				tfvarsPath := filepath.Join(config.DiskDir(opts.diskCfg.Name), "terraform.tfvars")
-				_ = config.WriteDiskTFVars(tfvarsPath, opts.diskCfg)
-			} else {
-				a.program.Send(logLineMsg("Filesystem detected — skipping format."))
-			}
-		}
-
-		// Step 5: Clean up any stale mount from previous attach, then mount fresh
-		a.program.Send(logLineMsg("Cleaning up any stale mount..."))
-		_ = gcloud.UnmountDisk(vmCfg, device)
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Mounting %s at %s (mode: %s)...", device, opts.mountPoint, opts.mode)))
-		if err := gcloud.MountDisk(vmCfg, device, opts.mountPoint, opts.mode); err != nil {
-			return progressDoneMsg{err: fmt.Errorf("disk attached but mount failed: %w", err)}
-		}
-		a.program.Send(logLineMsg("Disk mounted."))
-
-		// Step 6: Configure fstab
-		a.program.Send(logLineMsg("Configuring /etc/fstab for persistent mount..."))
-		if err := gcloud.ConfigureFstab(vmCfg, device, opts.mountPoint, opts.fsType, opts.mode); err != nil {
-			a.program.Send(logLineMsg(fmt.Sprintf("Warning: fstab configuration failed: %v", err)))
-			// Non-fatal — disk is still mounted for this session
-		} else {
-			a.program.Send(logLineMsg("Fstab configured (with nofail)."))
-		}
-
-		// Step 7: Set ownership (skip for read-only mounts)
-		if opts.owner != "" && opts.mode != "ro" {
-			a.program.Send(logLineMsg(fmt.Sprintf("Setting ownership to %s...", opts.owner)))
-			if err := gcloud.SetMountOwnership(vmCfg, opts.mountPoint, opts.owner); err != nil {
-				a.program.Send(logLineMsg(fmt.Sprintf("Warning: ownership change failed: %v", err)))
-			} else {
-				a.program.Send(logLineMsg("Ownership set."))
-			}
-		}
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Disk '%s' attached and mounted at %s on '%s'.", opts.diskCfg.Name, opts.mountPoint, opts.instanceName)))
-		return progressDoneMsg{err: nil}
+		return opDone(err)
 	}
 }
 
-func (a *App) cmdDetachDisk(diskCfg config.DiskConfig, instanceName string) tea.Cmd {
+func (a *App) cmdDetachDisk(disk, vm string) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
-		}
-
-		// Unmount the disk inside the VM before GCP-level detach
-		vmCfg := config.Config{
-			VMName:    instanceName,
-			ProjectID: diskCfg.ProjectID,
-			Zone:      diskCfg.Zone,
-		}
-		status := gcloud.InstanceStatus(instanceName, diskCfg.ProjectID, diskCfg.Zone)
-		if status == "RUNNING" {
-			a.program.Send(logLineMsg("Unmounting disk and cleaning up fstab..."))
-			device, err := gcloud.FindDiskDevice(vmCfg, diskCfg.Name, nil)
-			if err == nil {
-				_ = gcloud.UnmountDisk(vmCfg, device)
-				a.program.Send(logLineMsg("Disk unmounted."))
-			}
-		}
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Detaching disk '%s' from instance '%s'...", diskCfg.Name, instanceName)))
-		if err := gcloud.DetachDisk(diskCfg.ProjectID, instanceName, diskCfg.Name, diskCfg.Zone); err != nil {
-			return progressDoneMsg{err: err}
-		}
-
-		a.program.Send(logLineMsg(fmt.Sprintf("Disk '%s' detached from '%s'.", diskCfg.Name, instanceName)))
-		return progressDoneMsg{err: nil}
+		return opDone(a.core.DetachDisk(context.Background(), disk, vm))
 	}
 }
 
-func (a *App) cmdDetachDisksFromVM(vmCfg config.Config, diskCfgs []config.DiskConfig) tea.Cmd {
+func (a *App) cmdDetachDisksFromVM(vm string, diskCfgs []config.DiskConfig) tea.Cmd {
+	names := make([]string, len(diskCfgs))
+	for i, d := range diskCfgs {
+		names[i] = d.Name
+	}
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
+		// Unlike the failure of a single disk among several, that of the only
+		// one is not in the log.
+		res, err := a.core.DetachDisksFromVM(context.Background(), vm, names)
+		if err == nil && len(res) == 1 {
+			err = res[0].Err
 		}
-
-		instanceName := vmCfg.VMName
-		status := gcloud.InstanceStatus(vmCfg.VMName, vmCfg.ProjectID, vmCfg.Zone)
-
-		for _, diskCfg := range diskCfgs {
-			// Unmount if VM is running
-			if status == "RUNNING" {
-				a.program.Send(logLineMsg(fmt.Sprintf("Unmounting '%s'...", diskCfg.Name)))
-				device, err := gcloud.FindDiskDevice(config.Config{
-					VMName:    instanceName,
-					ProjectID: vmCfg.ProjectID,
-					Zone:      vmCfg.Zone,
-				}, diskCfg.Name, nil)
-				if err == nil {
-					_ = gcloud.UnmountDisk(config.Config{
-						VMName:    instanceName,
-						ProjectID: vmCfg.ProjectID,
-						Zone:      vmCfg.Zone,
-					}, device)
-				}
-			}
-
-			// GCP-level detach
-			a.program.Send(logLineMsg(fmt.Sprintf("Detaching '%s' from '%s'...", diskCfg.Name, instanceName)))
-			if err := gcloud.DetachDisk(vmCfg.ProjectID, instanceName, diskCfg.Name, vmCfg.Zone); err != nil {
-				a.program.Send(logLineMsg(fmt.Sprintf("Warning: failed to detach '%s': %v", diskCfg.Name, err)))
-				continue
-			}
-			a.program.Send(logLineMsg(fmt.Sprintf("Disk '%s' detached.", diskCfg.Name)))
-		}
-
-		return progressDoneMsg{err: nil}
+		return opDone(err)
 	}
 }
 
-func (a *App) cmdDetachDiskFromAll(diskCfg config.DiskConfig, instanceNames []string) tea.Cmd {
+func (a *App) cmdDetachDiskFromAll(disk string) tea.Cmd {
 	return func() tea.Msg {
-		a.program.Send(logLineMsg("Checking GCP authentication..."))
-		if !gcloud.HasAuth() {
-			return authNeededMsg{kind: "login"}
+		res, err := a.core.DetachDiskFromAll(context.Background(), disk)
+		if err == nil && len(res) == 1 {
+			err = res[0].Err
 		}
-
-		for _, instanceName := range instanceNames {
-			vmCfg := config.Config{
-				VMName:    instanceName,
-				ProjectID: diskCfg.ProjectID,
-				Zone:      diskCfg.Zone,
-			}
-
-			// Unmount if VM is running
-			status := gcloud.InstanceStatus(instanceName, diskCfg.ProjectID, diskCfg.Zone)
-			if status == "RUNNING" {
-				a.program.Send(logLineMsg(fmt.Sprintf("Unmounting '%s' from '%s'...", diskCfg.Name, instanceName)))
-				device, err := gcloud.FindDiskDevice(vmCfg, diskCfg.Name, nil)
-				if err == nil {
-					_ = gcloud.UnmountDisk(vmCfg, device)
-				}
-			}
-
-			// GCP-level detach
-			a.program.Send(logLineMsg(fmt.Sprintf("Detaching '%s' from '%s'...", diskCfg.Name, instanceName)))
-			if err := gcloud.DetachDisk(diskCfg.ProjectID, instanceName, diskCfg.Name, diskCfg.Zone); err != nil {
-				a.program.Send(logLineMsg(fmt.Sprintf("Warning: failed to detach from '%s': %v", instanceName, err)))
-				continue
-			}
-			a.program.Send(logLineMsg(fmt.Sprintf("Detached from '%s'.", instanceName)))
-		}
-
-		return progressDoneMsg{err: nil}
+		return opDone(err)
 	}
 }

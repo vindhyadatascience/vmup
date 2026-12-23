@@ -11,6 +11,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The desktop app served to a browser needs GTK only when built with cgo.
+    env:
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
 
@@ -27,10 +30,46 @@ jobs:
           GOOS=windows GOARCH=amd64 go build -o /dev/null .
 
       - name: Vet
-        run: go vet ./...
+        run: |
+          go vet ./...
+          go vet -tags server ./cmd/vmup-app
 
+      # Includes a smoke test of the desktop app served to a browser, over a
+      # pretend cloud (see TESTING.md).
       - name: Test
         run: go test ./...
+
+  # The desktop app's frontend, and the app with it inside. Built for Windows
+  # because that needs neither cgo nor GTK; on Linux the job above only compiles
+  # a stand-in for the app (see cmd/vmup-app/main_linux.go).
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cmd/vmup-app/frontend/package-lock.json
+
+      - name: Typecheck and build the frontend
+        working-directory: cmd/vmup-app/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Vet and build the app
+        env:
+          GOOS: windows
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./cmd/vmup-app ./internal/desktop
+          go build -tags production -o /dev/null ./cmd/vmup-app
 
   # install.ps1 cannot be exercised on the Linux runner, and a broken installer
   # is only discovered by users. This parses it, then runs it twice: once to

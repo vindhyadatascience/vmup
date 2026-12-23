@@ -9,6 +9,7 @@ const (
 	actionStartTunnels
 	actionStopTunnels
 	actionSSH
+	actionSSHWindow
 	actionTransfer
 	actionTransferTunnel
 	actionDestroy
@@ -19,3 +20,9 @@ const (
 )
 
 type backToMenuMsg struct{}
+
+// terminalOpenedMsg says how opening a window of another terminal went.
+type terminalOpenedMsg struct {
+	name string
+	err  error
+}

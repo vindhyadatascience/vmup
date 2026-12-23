@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -12,7 +13,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
+	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/platform"
 )
 
@@ -20,13 +21,16 @@ import (
 // the cache is shared across the value-copied Bubble Tea model and safe for the
 // goroutines huh runs OptionsFunc in.
 type mtStore struct {
+	gc core.GCloud
 	mu sync.Mutex
-	m  map[string][]gcloud.MachineTypeInfo
+	m  map[string][]core.MachineType
 }
 
-func newMTStore() *mtStore { return &mtStore{m: map[string][]gcloud.MachineTypeInfo{}} }
+func newMTStore(gc core.GCloud) *mtStore {
+	return &mtStore{gc: gc, m: map[string][]core.MachineType{}}
+}
 
-func (s *mtStore) put(zone string, types []gcloud.MachineTypeInfo) {
+func (s *mtStore) put(zone string, types []core.MachineType) {
 	s.mu.Lock()
 	s.m[zone] = types
 	s.mu.Unlock()
@@ -34,34 +38,18 @@ func (s *mtStore) put(zone string, types []gcloud.MachineTypeInfo) {
 
 // getOrFetch returns the cached machine types for a zone, fetching and caching
 // them on the first request for that zone.
-func (s *mtStore) getOrFetch(project, zone string) []gcloud.MachineTypeInfo {
+func (s *mtStore) getOrFetch(project, zone string) []core.MachineType {
 	s.mu.Lock()
 	v, ok := s.m[zone]
 	s.mu.Unlock()
 	if ok {
 		return v
 	}
-	t, _ := gcloud.FetchMachineTypes(project, zone)
+	t, _ := s.gc.MachineTypes(context.Background(), project, zone)
 	s.mu.Lock()
 	s.m[zone] = t
 	s.mu.Unlock()
 	return t
-}
-
-// --- Common machine types (hardcoded specs, used as fallback) ---
-
-type machineSpec struct {
-	Name     string
-	VCPUs    int
-	MemoryGB float64
-}
-
-var commonMachineTypes = []machineSpec{
-	{"e2-highmem-2", 2, 16},
-	{"e2-highmem-4", 4, 32},
-	{"e2-highmem-8", 8, 64},
-	{"e2-standard-2", 2, 8},
-	{"e2-standard-4", 4, 16},
 }
 
 // --- Messages ---
@@ -73,14 +61,14 @@ type configDoneMsg struct {
 type configCancelMsg struct{}
 
 type configDataReadyMsg struct {
-	rates         map[string]gcloud.MachineTypeRate
-	machineTypes  []gcloud.MachineTypeInfo
+	rates        core.Rates
+	machineTypes []core.MachineType
 	gcpProject    string              // detected from gcloud config
 	regionZones   map[string][]string // region → zones
 	editImageArch string              // architecture of the edited VM's locked image
 
-	customImages      []gcloud.ImageInfo
-	standardImages    []gcloud.ImageInfo
+	customImages      []core.Image
+	standardImages    []core.Image
 	imageDenied       bool   // configured image project returned 403/404
 	imageProjectTried string // the image project that was attempted
 }
@@ -97,15 +85,16 @@ const (
 // --- Model ---
 
 type configModel struct {
-	phase     configPhase
-	form      *huh.Form
-	cfg       *config.Config
-	isEdit    bool
-	spinner   spinner.Model
+	gc      core.GCloud
+	phase   configPhase
+	form    *huh.Form
+	cfg     *config.Config
+	isEdit  bool
+	spinner spinner.Model
 	loadStart time.Time
 
-	billingRates    map[string]gcloud.MachineTypeRate
-	allMachineTypes []gcloud.MachineTypeInfo
+	billingRates    core.Rates
+	allMachineTypes []core.MachineType
 
 	// Region/zone selection (new VMs)
 	regions     []string            // sorted list of all regions
@@ -114,18 +103,18 @@ type configModel struct {
 
 	// Image picker state
 	imageProjectSetting string // effective image-project setting to list custom images from
-	customImages        []gcloud.ImageInfo
-	standardImages      []gcloud.ImageInfo
+	customImages        []core.Image
+	standardImages      []core.Image
 	imageArch           map[string]string // imageKey → architecture (X86_64/ARM64)
 	editImageArch       string            // architecture of the locked image (edit mode)
 	imageChoice         *string           // composite "project/name" bound to the Select; heap-allocated so the huh binding survives value-receiver Update copies (like cfg)
 	imageNotice         string            // transient notice (e.g. image-project access cleared)
 }
 
-func newConfigModel() configModel {
+func newConfigModel(c *core.Core) configModel {
 	// Derive the username and IAP email domain from the active gcloud account
 	// (e.g. user@example.com → "user", "example.com"); fall back to the OS user.
-	username, domain := platform.DetectUserAccount()
+	username, domain := c.GCloud.Account(context.Background())
 	if username == "" {
 		username = platform.DetectUsername()
 	}
@@ -138,11 +127,12 @@ func newConfigModel() configModel {
 	s.Spinner = spinner.Dot
 
 	return configModel{
+		gc:                  c.GCloud,
 		phase:               configPhaseLoading,
 		spinner:             s,
 		loadStart:           time.Now(),
 		imageProjectSetting: imageProject,
-		mt:                  newMTStore(),
+		mt:                  newMTStore(c.GCloud),
 		imageArch:           map[string]string{},
 		imageChoice:         new(string),
 		cfg: &config.Config{
@@ -163,11 +153,11 @@ func newConfigModel() configModel {
 	}
 }
 
-func newEditConfigModel(cfg config.Config) configModel {
+func newEditConfigModel(c *core.Core, cfg config.Config) configModel {
 	// Backfill the IAP domain for VMs created before user-domain was tracked,
 	// so re-applying an older project produces a valid IAM member.
 	if cfg.UserDomain == "" {
-		if _, domain := platform.DetectUserAccount(); domain != "" {
+		if _, domain := c.GCloud.Account(context.Background()); domain != "" {
 			cfg.UserDomain = domain
 		}
 	}
@@ -176,6 +166,7 @@ func newEditConfigModel(cfg config.Config) configModel {
 	s.Spinner = spinner.Dot
 
 	return configModel{
+		gc:          c.GCloud,
 		phase:       configPhaseLoading,
 		spinner:     s,
 		loadStart:   time.Now(),
@@ -193,22 +184,22 @@ func (m configModel) Init() tea.Cmd {
 	editImage := m.cfg.Image
 	editImageProject := m.cfg.ImageProject
 	isNew := !m.isEdit
+	gc := m.gc
+	ctx := context.Background()
 	return tea.Batch(
 		m.spinner.Tick,
 		func() tea.Msg {
 			// Resolve the project once (new VMs start with an empty project id).
 			pid := projectID
 			if pid == "" {
-				pid = platform.DetectGCPProject()
+				pid = gc.Project(ctx)
 			}
 
-			type ratesResult struct {
-				rates map[string]gcloud.MachineTypeRate
-			}
-			type typesResult struct{ types []gcloud.MachineTypeInfo }
+			type ratesResult struct{ rates core.Rates }
+			type typesResult struct{ types []core.MachineType }
 			type imagesResult struct {
-				custom   []gcloud.ImageInfo
-				standard []gcloud.ImageInfo
+				custom   []core.Image
+				standard []core.Image
 				denied   bool
 			}
 
@@ -218,32 +209,32 @@ func (m configModel) Init() tea.Cmd {
 			zonesCh := make(chan map[string][]string, 1)
 			editArchCh := make(chan string, 1)
 
-			go func() { ratesCh <- ratesResult{rates: gcloud.FetchComputeRates(region)} }()
+			go func() { ratesCh <- ratesResult{rates: gc.Rates(ctx, region)} }()
 			go func() {
-				t, _ := gcloud.FetchMachineTypes(pid, zone)
+				t, _ := gc.MachineTypes(ctx, pid, zone)
 				typesCh <- typesResult{types: t}
 			}()
 			if isNew {
 				go func() {
 					var res imagesResult
 					if imageProject != "" {
-						imgs, err := gcloud.FetchImages(imageProject)
+						imgs, err := gc.Images(ctx, imageProject)
 						if err != nil {
-							res.denied = gcloud.IsAccessDenied(err)
+							res.denied = core.IsAccessDenied(err)
 						} else {
 							res.custom = imgs
 						}
 					}
-					res.standard, _ = gcloud.FetchStandardImages()
+					res.standard, _ = gc.StandardImages(ctx)
 					imagesCh <- res
 				}()
 				go func() {
-					z, _ := gcloud.FetchZonesByRegion(pid)
+					z, _ := gc.Zones(ctx, pid)
 					zonesCh <- z
 				}()
 			} else {
 				go func() {
-					a, _ := gcloud.FetchImageArch(editImageProject, editImage)
+					a, _ := gc.ImageArch(ctx, editImageProject, editImage)
 					editArchCh <- a
 				}()
 			}
@@ -536,7 +527,7 @@ func (m *configModel) defaultImageChoice() string {
 	return ""
 }
 
-func imageLabel(img gcloud.ImageInfo) string {
+func imageLabel(img core.Image) string {
 	if img.Family != "" {
 		return img.Name + "  (" + img.Family + ")"
 	}
@@ -544,7 +535,7 @@ func imageLabel(img gcloud.ImageInfo) string {
 }
 
 // imageKey encodes an image as "project/name" for the Select value.
-func imageKey(img gcloud.ImageInfo) string {
+func imageKey(img core.Image) string {
 	return img.Project + "/" + img.Name
 }
 
@@ -622,7 +613,7 @@ func sortedRegions(rz map[string][]string) []string {
 	return regions
 }
 
-func buildImageArchMap(custom, standard []gcloud.ImageInfo) map[string]string {
+func buildImageArchMap(custom, standard []core.Image) map[string]string {
 	arch := make(map[string]string, len(custom)+len(standard))
 	for _, img := range custom {
 		arch[imageKey(img)] = img.Architecture
@@ -638,25 +629,20 @@ func buildImageArchMap(custom, standard []gcloud.ImageInfo) map[string]string {
 // hourly cost (cheapest first). When wantArch is non-empty, only machine types
 // of that architecture are included so the choice can't mismatch the selected
 // image. Falls back to the curated common list when the API returned none.
-func (m *configModel) buildMachineOptions(mts []gcloud.MachineTypeInfo, wantArch string) []huh.Option[string] {
-	recommended := make(map[string]bool, len(commonMachineTypes))
-	for _, c := range commonMachineTypes {
+func (m *configModel) buildMachineOptions(mts []core.MachineType, wantArch string) []huh.Option[string] {
+	recommended := make(map[string]bool, len(core.CommonMachineTypes))
+	for _, c := range core.CommonMachineTypes {
 		recommended[c.Name] = true
 	}
 
 	// Fall back to the curated common list when the API returned nothing.
 	if len(mts) == 0 {
-		for _, c := range commonMachineTypes {
-			mts = append(mts, gcloud.MachineTypeInfo{
-				Name:      c.Name,
-				GuestCpus: c.VCPUs,
-				MemoryMB:  int(c.MemoryGB * 1024),
-			})
-		}
+		mts = core.CommonMachineTypes
+
 	}
 
 	// Filter by architecture.
-	var types []gcloud.MachineTypeInfo
+	var types []core.MachineType
 	for _, mt := range mts {
 		if wantArch == "" || mt.Arch() == wantArch {
 			types = append(types, mt)
@@ -716,15 +702,15 @@ func (m *configModel) machineTypeArch(name string) string {
 
 // hourlyRate returns the estimated hourly cost of a machine type, or 0 if it is
 // unknown (no billing rates loaded, or no rate for the family).
-func (m *configModel) hourlyRate(mt gcloud.MachineTypeInfo) float64 {
+func (m *configModel) hourlyRate(mt core.MachineType) float64 {
 	if m.billingRates == nil {
 		return 0
 	}
 	memGB := float64(mt.MemoryMB) / 1024.0
-	return gcloud.CalculateHourlyRate(mt.Name, gcloud.MachineFamily(mt.Name), mt.GuestCpus, memGB, m.billingRates)
+	return core.HourlyUSD(mt.Name, mt.GuestCpus, memGB, m.billingRates)
 }
 
-func formatMachineLabel(name string, vcpus int, memGB float64, rates map[string]gcloud.MachineTypeRate) string {
+func formatMachineLabel(name string, vcpus int, memGB float64, rates core.Rates) string {
 	var memStr string
 	if memGB == float64(int(memGB)) {
 		memStr = fmt.Sprintf("%d", int(memGB))
@@ -735,8 +721,7 @@ func formatMachineLabel(name string, vcpus int, memGB float64, rates map[string]
 	label := fmt.Sprintf("%s (%d vCPU, %s GB)", name, vcpus, memStr)
 
 	if rates != nil {
-		family := gcloud.MachineFamily(name)
-		hourly := gcloud.CalculateHourlyRate(name, family, vcpus, memGB, rates)
+		hourly := core.HourlyUSD(name, vcpus, memGB, rates)
 		if hourly > 0 {
 			label += fmt.Sprintf(" ~$%.2f/hr", hourly)
 		}

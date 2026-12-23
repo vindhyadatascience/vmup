@@ -9,21 +9,20 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
-	"github.com/vindhyadatascience/vmup/internal/tunnel"
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 // --- File Transfer Form ---
 
 type transferFormModel struct {
 	form *huh.Form
-	spec *gcloud.TransferSpec
+	spec *core.TransferSpec
 	cfg  config.Config
 }
 
 type transferFormDoneMsg struct {
 	cfg  config.Config
-	spec gcloud.TransferSpec
+	spec core.TransferSpec
 }
 
 type transferFormCancelMsg struct{}
@@ -31,16 +30,16 @@ type transferFormCancelMsg struct{}
 func newTransferModel(cfg config.Config) transferFormModel {
 	m := transferFormModel{
 		cfg:  cfg,
-		spec: &gcloud.TransferSpec{Remote: "~/"},
+		spec: &core.TransferSpec{Remote: "~/"},
 	}
 
 	m.form = huh.NewForm(
 		huh.NewGroup(
-			huh.NewSelect[gcloud.Direction]().
+			huh.NewSelect[core.Direction]().
 				Title("Direction").
 				Options(
-					huh.NewOption("Upload — this machine → "+cfg.VMName, gcloud.Upload),
-					huh.NewOption("Download — "+cfg.VMName+" → this machine", gcloud.Download),
+					huh.NewOption("Upload — this machine → "+cfg.VMName, core.Upload),
+					huh.NewOption("Download — "+cfg.VMName+" → this machine", core.Download),
 				).
 				Value(&m.spec.Direction),
 			huh.NewInput().
@@ -77,7 +76,7 @@ func newTransferModel(cfg config.Config) transferFormModel {
 // validateLocalPath checks that an upload source exists, and doubles as the
 // place where --recurse is inferred: plain scp fails on a directory with an
 // opaque error rather than telling you the flag is missing.
-func validateLocalPath(spec *gcloud.TransferSpec) func(string) error {
+func validateLocalPath(spec *core.TransferSpec) func(string) error {
 	return func(s string) error {
 		s = strings.TrimSpace(s)
 		if s == "" {
@@ -85,7 +84,7 @@ func validateLocalPath(spec *gcloud.TransferSpec) func(string) error {
 		}
 
 		// A download destination need not exist yet.
-		if spec.Direction == gcloud.Download {
+		if spec.Direction == core.Download {
 			return nil
 		}
 
@@ -132,19 +131,28 @@ func (m transferFormModel) View() string {
 }
 
 // transferTunnelEntry returns the local port and PID of a live transfer tunnel
-// in pids, or ("", 0) if there is none.
+// in tunnels, or ("", 0) if there is none.
 //
 // Tunnel listings are otherwise driven by the VM's configured port mappings.
 // A transfer tunnel is opened on demand and never written to tfvars, so it has
-// to be read back out of the live process map instead.
-func transferTunnelEntry(pids map[string]int) (string, int) {
-	for key, pid := range pids {
-		parts := strings.SplitN(key, ":", 2)
-		if len(parts) == 2 && parts[1] == tunnel.TransferRemotePort {
-			return parts[0], pid
+// to be read back out of the live tunnels instead.
+func transferTunnelEntry(tunnels []core.Tunnel) (string, int) {
+	for _, t := range tunnels {
+		if t.IsTransfer() {
+			return t.Local, t.PID
 		}
 	}
 	return "", 0
+}
+
+// tunnelPID returns the PID of the live tunnel for pp, or 0 if there is none.
+func tunnelPID(tunnels []core.Tunnel, pp config.PortPair) int {
+	for _, t := range tunnels {
+		if t.Local == pp.Local && t.Remote == pp.Remote {
+			return t.PID
+		}
+	}
+	return 0
 }
 
 // --- Transfer Tunnel Panel ---
@@ -153,22 +161,21 @@ func transferTunnelEntry(pids map[string]int) (string, int) {
 // transfer tunnel. The commands are rendered with the VM's real values already
 // substituted so they can be copied and run as-is.
 type transferTunnelModel struct {
-	cfg  config.Config
-	port string
+	tunnel core.TransferTunnel
 }
 
-type transferTunnelCloseMsg struct{ cfg config.Config }
+type transferTunnelCloseMsg struct{ vm string }
 
-func newTransferTunnelModel(cfg config.Config, port string) transferTunnelModel {
-	return transferTunnelModel{cfg: cfg, port: port}
+func newTransferTunnelModel(t core.TransferTunnel) transferTunnelModel {
+	return transferTunnelModel{tunnel: t}
 }
 
 func (m transferTunnelModel) Update(msg tea.Msg) (transferTunnelModel, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok {
 		switch key.String() {
 		case "x":
-			cfg := m.cfg
-			return m, func() tea.Msg { return transferTunnelCloseMsg{cfg: cfg} }
+			vm := m.tunnel.VM
+			return m, func() tea.Msg { return transferTunnelCloseMsg{vm: vm} }
 		case "esc", "q", "enter":
 			return m, func() tea.Msg { return backToMenuMsg{} }
 		}
@@ -179,18 +186,19 @@ func (m transferTunnelModel) Update(msg tea.Msg) (transferTunnelModel, tea.Cmd) 
 func (m transferTunnelModel) View() string {
 	var b strings.Builder
 
-	b.WriteString(titleStyle.Render("Transfer Tunnel — " + m.cfg.VMName))
+	b.WriteString(titleStyle.Render("Transfer Tunnel — " + m.tunnel.VM))
 	b.WriteString("\n\n")
-	b.WriteString(successStyle.Render(fmt.Sprintf("Listening on localhost:%s → %s:22", m.port, m.cfg.VMName)))
+	b.WriteString(successStyle.Render(fmt.Sprintf("Listening on localhost:%s → %s:22", m.tunnel.Local, m.tunnel.VM)))
 	b.WriteString("\n\n")
 	b.WriteString(infoStyle.Render("Run any of these from another terminal:"))
 	b.WriteString("\n\n")
 
-	for _, c := range gcloud.TransferCommands(m.cfg, m.port) {
+	for _, c := range m.tunnel.Commands {
 		b.WriteString("  " + c + "\n\n")
 	}
 
-	b.WriteString(dimStyle.Render(gcloud.TransferHint(m.cfg.VMName)))
+	b.WriteString(dimStyle.Render(fmt.Sprintf(
+		"The tunnel stays open until you close it (x on %s, or quitting vmup).", m.tunnel.VM)))
 	b.WriteString("\n\n")
 	b.WriteString(dimStyle.Render("x close tunnel • esc back"))
 

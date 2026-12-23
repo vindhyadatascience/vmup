@@ -70,6 +70,7 @@ Persistent settings live in `~/.vmup/settings.json` and are editable from the
 | --- | --- |
 | Data directory | Where `projects/` and `disks/` are stored (default `~/.vmup`). Changing it can migrate existing projects/disks. |
 | Image project | Optional GCP project whose images are listed **first** (above the standard public images) when creating a VM. Leave blank to show only the standard public GCP images. |
+| Terminal | Program that opens windows for SSH sessions. Automatic by default: Ghostty if installed, otherwise the system's own. |
 
 !!! note "Image project access"
     When you create a VM, vmup lists images from your configured image project followed
