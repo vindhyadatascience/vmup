@@ -532,7 +532,8 @@ func TestOpenSSH(t *testing.T) {
 	if op.Status != OpDone || in != "" || args[0] != "ssh" || !slices.Contains(args, "2222") {
 		t.Errorf("op %+v, in %q, args %q", op, in, args)
 	}
-	wantError(t, "unknown terminal", e.SetTerminal("nope"), "nope")
+	// Not "nope": where no terminal is installed, that is what it says.
+	wantError(t, "unknown terminal", e.SetTerminal("nope"), "invalid terminal")
 	if err := e.SetTerminal("automatic"); err != nil || e.State().Settings.Terminal != "" {
 		t.Errorf("%v, %+v", err, e.State().Settings)
 	}
