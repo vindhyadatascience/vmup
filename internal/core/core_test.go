@@ -361,6 +361,31 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// A new VM follows the setting, an existing one keeps what it was made with.
+func TestTailscaleSecret(t *testing.T) {
+	e := setup(t)
+	const secret = "projects/p/secrets/tailscale"
+	noErr(t, config.SaveSettings(config.Settings{}))
+	addVM(t, testConfig("old"))
+	noErr(t, SetTailscaleSecret(" "+secret+" "))
+
+	for name, want := range map[string]string{"old": "", "new": secret} {
+		res, err := e.ApplyVM(bg, testConfig(name))
+		noErr(t, err)
+		wantEqual(t, name, res.Config.TailscaleSecret, want)
+	}
+	noErr(t, SetTailscaleSecret(""))
+	_, err := e.ApplyVM(bg, testConfig("new"))
+	noErr(t, err)
+	saved, err := LoadVM("new")
+	noErr(t, err)
+	wantEqual(t, "after an update", saved.TailscaleSecret, secret)
+
+	for _, bad := range []string{"tailscale", "projects/p/secrets/a b", "projects/p/secrets/$(x)", "projects/p/secrets/s/versions/1"} {
+		wantAs[*InvalidConfigError](t, SetTailscaleSecret(bad))
+	}
+}
+
 func TestStart(t *testing.T) {
 	e := setup(t)
 	addVM(t, testConfig("a"))

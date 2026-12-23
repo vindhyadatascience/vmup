@@ -25,6 +25,10 @@ type Settings struct {
 	// Terminal is the ID of the terminal program to open windows in, or empty
 	// for the automatic choice.
 	Terminal string `json:"terminal,omitempty"`
+
+	// TailscaleSecret names the Secret Manager secret new VMs join a tailnet
+	// with, as projects/PROJECT/secrets/NAME. Empty means no Tailscale.
+	TailscaleSecret string `json:"tailscale_secret,omitempty"`
 }
 
 // EffectiveImageProject resolves the configured image project, applying the

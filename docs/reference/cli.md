@@ -43,7 +43,7 @@ To let an AI assistant drive vmup, see `vmup mcp` in [AI Assistants](../usage/ai
 | `vmup transfer up VM LOCAL REMOTE` | Copy a file or directory to a VM |
 | `vmup transfer down VM REMOTE LOCAL` | Copy a file or directory from a VM; a directory needs `--recurse` |
 | `vmup settings get [KEY]` | Show all settings, or one |
-| `vmup settings set KEY VALUE` | Change `data-dir` (**asks** if there are VMs or disks), `image-project` or `terminal` |
+| `vmup settings set KEY VALUE` | Change `data-dir` (**asks** if there are VMs or disks), `image-project`, `terminal` or [`tailscale-secret`](../usage/tailscale.md) |
 
 ### Creating a VM
 

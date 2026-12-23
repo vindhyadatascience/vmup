@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   browser, manage data disks, copy files with a progress bar, and change the
   settings. It has terminals of its own, over SSH on a VM or on this computer. It shows the plan before it creates or changes anything, helps with
   the Google Cloud logins, and has a menu bar (tray) icon for the running VMs.
+- New VMs can join your Tailscale network, so that connections to them do not
+  end with your Google Cloud login. Off unless
+  `vmup settings set tailscale-secret` names a Secret Manager secret.
 - Open SSH sessions in the terminal of your choice: Ghostty, iTerm2, Terminal,
   WezTerm, kitty, Alacritty or Warp on macOS; Ghostty, GNOME Terminal, Ptyxis,
   Konsole and others on Linux; Windows Terminal, PowerShell, WezTerm or Alacritty
