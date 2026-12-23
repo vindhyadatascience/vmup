@@ -20,8 +20,9 @@ say who may reach them:
 ]
 ```
 
-Do not give `tag:vmup` access to anything, as `src`, and look for rules that give it to
-everything, such as `"src": ["*"]`.
+Do not give `tag:vmup` access to anything, as `src`. **Look for a rule with `"src": ["*"]`**,
+which a new tailnet has: it lets the VMs reach all your devices. Change its `src` to
+`["autogroup:member"]`, which means your people's own devices.
 
 Then create an OAuth client with the scope **Auth Keys** (write) and the tag `tag:vmup`,
 and keep its secret, which starts with `tskey-client-`, for the next step. An ordinary
@@ -37,8 +38,17 @@ gcloud services enable secretmanager.googleapis.com iam.googleapis.com --project
 ```
 
 ```bash
-read -rs KEY && printf %s "$KEY" | gcloud secrets create tailscale --data-file=- --project=PROJECT; unset KEY
+gcloud secrets create tailscale --project=PROJECT
 ```
+
+```bash
+read -rs KEY; [ -n "$KEY" ] && printf %s "$KEY" | gcloud secrets versions add tailscale --data-file=- --project=PROJECT; unset KEY
+```
+
+The second command waits, without showing anything, for you to paste the secret and press
+Enter. It should answer `Created version [1]`; if it says nothing, the paste was empty, so
+run it again. You need not keep the secret anywhere else: if it is ever lost, make a new
+one, as [below](#replacing-the-secret).
 
 Whoever creates VMs needs the right to create service accounts in the VM's project
 (`roles/iam.serviceAccountAdmin`), to use them (`roles/iam.serviceAccountUser`), and to
@@ -67,6 +77,22 @@ This needs no Google Cloud login, unless your organization uses
 
 If the name is not found, use the address that `tailscale status` shows. On a Mac with
 Tailscale from Homebrew or MacPorts, macOS does not look names up in the tailnet.
+
+## Checking a VM
+
+`tailscale status` on your device should list the VM a minute or two after it was created.
+To see that the VM cannot reach your devices, try one from the VM, with a device that has
+SSH or another service on. This should time out:
+
+```bash
+nc -zvw 3 DEVICE-ADDRESS 22
+```
+
+## Replacing the secret
+
+Create a new OAuth client in Tailscale, and store its secret with the `versions add` command
+above. VMs use the newest version the next time they start. Then revoke the old client in
+Tailscale. VMs that are already connected stay connected.
 
 ## Good to know
 
