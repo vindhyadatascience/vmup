@@ -9,6 +9,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The desktop app served to a browser needs GTK only when built with cgo.
+    env:
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
 
