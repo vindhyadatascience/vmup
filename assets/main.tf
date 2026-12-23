@@ -73,7 +73,7 @@ locals {
 		trap 'rm -f $key' EXIT
 
 		# Only this script needs the VM's service account, not containers.
-		if systemctl start docker; then
+		if systemctl start docker 2>/dev/null; then
 			rule="DOCKER-USER -d 169.254.169.254 -p tcp --dport 80 -j REJECT"
 			iptables -C $rule 2>/dev/null || iptables -I $rule || echo "tailscale: containers can reach the metadata server"
 		fi
@@ -94,6 +94,8 @@ locals {
 				printf '?ephemeral=true&preauthorized=true' >> $key
 			fi
 			if [ -s $key ] && tailscale up --auth-key=file:$key --advertise-tags=tag:vmup --timeout=60s; then
+				# Or a crash would make it a new machine, with another name.
+				sync
 				echo "tailscale: joined"
 				exit
 			fi

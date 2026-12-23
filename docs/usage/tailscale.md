@@ -65,6 +65,9 @@ ssh -i ~/.ssh/google_compute_engine USERNAME@VM-NAME
 This needs no Google Cloud login, unless your organization uses
 [OS Login](https://cloud.google.com/compute/docs/oslogin) or your key has an expiry date.
 
+If the name is not found, use the address that `tailscale status` shows. On a Mac with
+Tailscale from Homebrew or MacPorts, macOS does not look names up in the tailnet.
+
 ## Good to know
 
 - A VM leaves the tailnet by itself some time after it is stopped or destroyed, and joins
@@ -74,7 +77,7 @@ This needs no Google Cloud login, unless your organization uses
 - Anyone who can use a shell on the VM can read the secret, and with it add more machines
   tagged `tag:vmup`. That is why the tag should not have access to anything. Containers are
   kept from the VM's service account, except those that use the host's network.
-- VMs accept no connections from outside, so Tailscale may have to relay the traffic, which
-  is slower than a direct connection. `tailscale status` shows which it is.
+- Connections are usually direct. Where a firewall prevents that, Tailscale relays the
+  traffic, which is slower. `tailscale status` shows which it is.
 - If a VM does not show up in the tailnet, look for `tailscale` in its log:
   `sudo journalctl -u google-startup-scripts`.
