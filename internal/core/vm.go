@@ -249,6 +249,15 @@ func planVM(cfg config.Config) (VMPlan, error) {
 		}
 	}
 
+	// Only a new VM follows the setting: giving an existing one a service account
+	// would stop it.
+	if cfg.TailscaleSecret = old.TailscaleSecret; create {
+		cfg.TailscaleSecret = config.LoadSettings().TailscaleSecret
+	}
+	if s := cfg.TailscaleSecret; s != "" && !secretName.MatchString(s) {
+		return VMPlan{}, &InvalidConfigError{Field: "Tailscale secret", Reason: fmt.Sprintf("%q is not projects/PROJECT/secrets/NAME", s)}
+	}
+
 	plan := VMPlan{Config: cfg, Create: create}
 	for _, f := range []struct {
 		name     string

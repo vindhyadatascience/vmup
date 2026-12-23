@@ -45,7 +45,10 @@ const settingsHelp = `Settings:
   data-dir       where the state of VMs and disks is kept; empty for ~/.vmup
   image-project  project whose images come first for a new VM; empty for none
   terminal       program that opens windows for SSH: one that is installed, such as
-                 ghostty, or "automatic" for Ghostty or else the system's own`
+                 ghostty, or "automatic" for Ghostty or else the system's own
+  tailscale-secret
+                 Secret Manager secret new VMs join your tailnet with, as
+                 projects/PROJECT/secrets/NAME; empty for no Tailscale`
 
 type statusJSON struct {
 	VMs   []vmJSON   `json:"vms"`
@@ -182,12 +185,16 @@ type settingsJSON struct {
 	DataDir      *string `json:"data_dir,omitempty"`
 	ImageProject *string `json:"image_project,omitempty"`
 	Terminal     *string `json:"terminal,omitempty"`
+
+	TailscaleSecret *string `json:"tailscale_secret,omitempty"`
 }
 
 const (
 	keyDataDir      = "data-dir"
 	keyImageProject = "image-project"
 	keyTerminal     = "terminal"
+
+	keyTailscaleSecret = "tailscale-secret"
 )
 
 // readSettings returns one setting, or all of them if key is empty.
@@ -198,8 +205,9 @@ func readSettings(key string) (result, error) {
 	}
 	switch key {
 	case "":
-		return result{settingsJSON{&s.DataDir, &s.ImageProject, &s.Terminal}, func(w io.Writer) {
-			table(w, []string{keyDataDir, s.DataDir}, []string{keyImageProject, s.ImageProject}, []string{keyTerminal, s.Terminal})
+		return result{settingsJSON{&s.DataDir, &s.ImageProject, &s.Terminal, &s.TailscaleSecret}, func(w io.Writer) {
+			table(w, []string{keyDataDir, s.DataDir}, []string{keyImageProject, s.ImageProject}, []string{keyTerminal, s.Terminal},
+				[]string{keyTailscaleSecret, s.TailscaleSecret})
 		}}, nil
 	case keyDataDir:
 		return result{settingsJSON{DataDir: &s.DataDir}, say("%s", s.DataDir)}, nil
@@ -207,6 +215,8 @@ func readSettings(key string) (result, error) {
 		return result{settingsJSON{ImageProject: &s.ImageProject}, say("%s", s.ImageProject)}, nil
 	case keyTerminal:
 		return result{settingsJSON{Terminal: &s.Terminal}, say("%s", s.Terminal)}, nil
+	case keyTailscaleSecret:
+		return result{settingsJSON{TailscaleSecret: &s.TailscaleSecret}, say("%s", s.TailscaleSecret)}, nil
 	}
 	return result{}, &usageError{fmt.Sprintf("unknown setting %q", key), "settings get"}
 }
@@ -234,6 +244,8 @@ func settingsSet(_ *app, fs *flag.FlagSet) runFunc {
 			err = core.SetImageProject(args[1])
 		case keyTerminal:
 			err = core.SetTerminal(args[1])
+		case keyTailscaleSecret:
+			err = core.SetTailscaleSecret(args[1])
 		default:
 			err = &usageError{fmt.Sprintf("unknown setting %q", args[0]), "settings set"}
 		}

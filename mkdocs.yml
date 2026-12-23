@@ -91,6 +91,7 @@ nav:
       - Tunnels & SSH: usage/tunnels-and-ssh.md
       - Data Disks: usage/data-disks.md
       - Command Palette & Keys: usage/command-palette-and-keys.md
+      - Tailscale: usage/tailscale.md
       - Settings: usage/settings.md
       - AI Assistants: usage/ai-assistants.md
   - Reference:

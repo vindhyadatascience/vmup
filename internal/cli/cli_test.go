@@ -597,11 +597,16 @@ func TestSettings(t *testing.T) {
 	e := setup(t)
 	e.addVM("a", "RUNNING")
 	base, dir := config.BaseDir(), filepath.Join(t.TempDir(), "data")
-	e.wantJSON(exitOK, `{"data_dir":`+quote(base)+`,"image_project":"`+config.DefaultImageProject+`","terminal":"automatic"}`, "settings", "get")
+	e.wantJSON(exitOK, `{"data_dir":`+quote(base)+`,"image_project":"`+config.DefaultImageProject+`","terminal":"automatic","tailscale_secret":""}`, "settings", "get")
 	e.wantJSON(exitOK, `{"terminal":"automatic"}`, "settings", "set", "terminal", "automatic")
 	e.wantError(exitUsage, "invalid", "settings", "set", "terminal", "nope")
 	e.wantJSON(exitOK, `{"image_project":""}`, "settings", "set", "image-project", "")
 	e.wantJSON(exitOK, `{"image_project":""}`, "settings", "get", "image-project")
+
+	secret := "projects/p/secrets/tailscale"
+	e.wantJSON(exitOK, `{"tailscale_secret":`+quote(secret)+`}`, "settings", "set", "tailscale-secret", secret)
+	e.wantError(exitUsage, "invalid", "settings", "set", "tailscale-secret", "tskey-client-x")
+	e.wantJSON(exitOK, `{"tailscale_secret":`+quote(secret)+`}`, "settings", "get", "tailscale-secret")
 
 	e.wantError(exitDeclined, "declined", "settings", "set", "data-dir", dir, "--move")
 	e.wantJSON(exitOK, `{"data_dir":`+quote(dir)+`}`, "settings", "set", "data-dir", dir, "--move", "-y")
