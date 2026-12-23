@@ -21,6 +21,10 @@ type Settings struct {
 	//   pointer to "" → explicitly cleared; show only standard public images
 	//   pointer to p  → list images from project p
 	ImageProject *string `json:"image_project,omitempty"`
+
+	// Terminal is the ID of the terminal program to open windows in, or empty
+	// for the automatic choice.
+	Terminal string `json:"terminal,omitempty"`
 }
 
 // EffectiveImageProject resolves the configured image project, applying the
@@ -116,27 +120,8 @@ func CanonicalPath(p string) string {
 // It returns an error listing any conflicting project or disk directory names.
 // Both paths must already be canonicalized.
 func ValidateDataDir(oldPath, newPath string) error {
-	if oldPath == newPath {
-		return fmt.Errorf("new path is the same as the current path")
-	}
-
-	// Reject nested paths (one is a subdirectory of the other)
-	oldWithSep := oldPath + string(filepath.Separator)
-	newWithSep := newPath + string(filepath.Separator)
-	if strings.HasPrefix(newWithSep, oldWithSep) {
-		return fmt.Errorf("new path cannot be inside the current data directory")
-	}
-	if strings.HasPrefix(oldWithSep, newWithSep) {
-		return fmt.Errorf("new path cannot be a parent of the current data directory")
-	}
-
-	// Check target is accessible (don't create it yet — that's MigrateData's job)
-	if info, err := os.Stat(newPath); err == nil {
-		if !info.IsDir() {
-			return fmt.Errorf("path exists but is not a directory")
-		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("cannot access path: %w", err)
+	if err := CheckDataDir(oldPath, newPath); err != nil {
+		return err
 	}
 
 	var conflicts []string
@@ -165,6 +150,36 @@ func ValidateDataDir(oldPath, newPath string) error {
 
 	if len(conflicts) > 0 {
 		return fmt.Errorf("conflicting names in target:\n  %s", strings.Join(conflicts, "\n  "))
+	}
+
+	return nil
+}
+
+// CheckDataDir checks whether newPath can become the data directory in place of
+// oldPath, without looking at what either holds. Both paths must already be
+// canonicalized.
+func CheckDataDir(oldPath, newPath string) error {
+	if oldPath == newPath {
+		return fmt.Errorf("new path is the same as the current path")
+	}
+
+	// Reject nested paths (one is a subdirectory of the other)
+	oldWithSep := oldPath + string(filepath.Separator)
+	newWithSep := newPath + string(filepath.Separator)
+	if strings.HasPrefix(newWithSep, oldWithSep) {
+		return fmt.Errorf("new path cannot be inside the current data directory")
+	}
+	if strings.HasPrefix(oldWithSep, newWithSep) {
+		return fmt.Errorf("new path cannot be a parent of the current data directory")
+	}
+
+	// Check target is accessible (don't create it yet — that's MigrateData's job)
+	if info, err := os.Stat(newPath); err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("path exists but is not a directory")
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("cannot access path: %w", err)
 	}
 
 	return nil
@@ -227,11 +242,11 @@ type ProjectSummary struct {
 }
 
 type DiskSummary struct {
-	Name     string
+	Name      string
 	ProjectID string
-	Zone     string
-	DiskType string
-	SizeGB   string
+	Zone      string
+	DiskType  string
+	SizeGB    string
 }
 
 // LoadProjectSummaries reads all project tfvars in the given data path.

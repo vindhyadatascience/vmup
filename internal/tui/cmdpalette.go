@@ -38,6 +38,7 @@ type cmdPaletteSwitchTabMsg struct{}
 type cmdPaletteRefreshMsg struct{ tab tab }
 type cmdPaletteProgressMsg struct{}
 type cmdPaletteSettingsMsg struct{}
+type cmdPaletteUpdateMsg struct{}
 type cmdPaletteFilterMsg struct {
 	args string // optional pre-filled filter args from ":filter prop term"
 }
@@ -311,7 +312,7 @@ func (m cmdPaletteModel) viewWide(w int) string {
 			row := nameStyle.Render(nameText) + "  " + descStyle.Render(cmd.desc)
 
 			if i == m.cursor {
-				b.WriteString(selectedBg.Render("> " + row) + "\n")
+				b.WriteString(selectedBg.Render("> "+row) + "\n")
 			} else {
 				b.WriteString("  " + row + "\n")
 			}
@@ -453,6 +454,9 @@ func vmPaletteCommands(vms []vmEntry, cursor int, bgRunning bool, progressDone b
 			cmds = append(cmds, makeCommand("c", "connect", "Connect through SSH", catCreate, cmdColorCreate, func() tea.Msg {
 				return vmListActionMsg{action: actionSSH, cfg: vm.cfg}
 			}))
+			cmds = append(cmds, makeCommand("C", "connect-window", "Connect in a new terminal window", catCreate, cmdColorCreate, func() tea.Msg {
+				return vmListActionMsg{action: actionSSHWindow, cfg: vm.cfg}
+			}))
 			cmds = append(cmds, makeCommand("t", "copy-files", "Copy files to/from the VM", catCreate, cmdColorCreate, func() tea.Msg {
 				return vmListActionMsg{action: actionTransfer, cfg: vm.cfg}
 			}))
@@ -516,6 +520,11 @@ func vmPaletteCommands(vms []vmEntry, cursor int, bgRunning bool, progressDone b
 	cmds = append(cmds, makeCommand("tab", "switch-tab", "Switch to Data Disks", catUtility, cmdColorNav, func() tea.Msg {
 		return cmdPaletteSwitchTabMsg{}
 	}))
+	if updateAvailable != "" {
+		cmds = append(cmds, makeCommand("u", "update", "vmup "+updateAvailable+" available", catUtility, cmdColorNav, func() tea.Msg {
+			return cmdPaletteUpdateMsg{}
+		}))
+	}
 	cmds = append(cmds, makeCommand(",", "settings", "Settings", catUtility, cmdColorNav, func() tea.Msg {
 		return cmdPaletteSettingsMsg{}
 	}))
@@ -543,7 +552,7 @@ func diskPaletteCommands(disks []diskEntry, cursor int, bgRunning bool, progress
 		cmds = append(cmds, makeCommand("e", "edit-disk", "Resize disk", catModify, cmdColorModify, func() tea.Msg {
 			return diskListActionMsg{action: actionDiskResize, disk: disk}
 		}))
-		if !(len(disk.status.Users) > 0 && disk.status.Mode == "READ_WRITE") {
+		if !(len(disk.status.Users) > 0 && disk.status.Mode == "rw") {
 			cmds = append(cmds, makeCommand("a", "attach-disk", "Attach disk to VM", catModify, cmdColorModify, func() tea.Msg {
 				return diskListActionMsg{action: actionDiskAttach, disk: disk}
 			}))
@@ -580,6 +589,11 @@ func diskPaletteCommands(disks []diskEntry, cursor int, bgRunning bool, progress
 	cmds = append(cmds, makeCommand("tab", "switch-tab", "Switch to Instances", catUtility, cmdColorNav, func() tea.Msg {
 		return cmdPaletteSwitchTabMsg{}
 	}))
+	if updateAvailable != "" {
+		cmds = append(cmds, makeCommand("u", "update", "vmup "+updateAvailable+" available", catUtility, cmdColorNav, func() tea.Msg {
+			return cmdPaletteUpdateMsg{}
+		}))
+	}
 	cmds = append(cmds, makeCommand(",", "settings", "Settings", catUtility, cmdColorNav, func() tea.Msg {
 		return cmdPaletteSettingsMsg{}
 	}))

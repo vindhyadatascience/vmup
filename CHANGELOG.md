@@ -8,12 +8,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Update checking and a `vmup update` command. vmup checks for a newer release
+  in the background at most once a day and shows an unobtrusive badge in the
+  title bar when one exists; `u` or the `update` command in the palette explains
+  how to install it. `vmup update` downloads the release, verifies it against
+  the published checksums, and replaces the binary; `vmup update --check`
+  reports without installing. An install owned by a package manager (Homebrew,
+  Scoop, winget, Chocolatey, conda) is left to that manager, and an install in a
+  directory vmup cannot write to is reported rather than escalated — there is no
+  privileged update path. Set `VMUP_NO_UPDATE_CHECK` to disable checking.
+- Commands for scripts: `vmup status`, `vm`, `tunnel`, `disk`, `transfer`,
+  `settings` and `doctor`. All take `--json` and `--help` and have stable exit
+  codes. The ones that cost money or destroy something ask for confirmation, or
+  need `--yes` when not run on a terminal. Plain `vmup` still opens the
+  interactive interface; an unknown argument is now an error instead of opening
+  it too.
+- `vmup mcp` lets Claude and other AI assistants drive vmup over the Model
+  Context Protocol: list, create, start, stop and destroy VMs, open tunnels,
+  manage data disks and copy files. Whatever costs money or destroys something
+  returns a dry run first and needs an explicit confirmation.
+  `vmup mcp install` prints the setup for Claude Desktop, Claude Code, Codex CLI
+  and Gemini CLI, or writes it with `--write`.
+- A desktop app, for now only built from source, that does what the interactive
+  interface does: create, edit, start, stop and destroy VMs, open tunnels in the
+  browser, manage data disks, copy files with a progress bar, and change the
+  settings. It has terminals of its own, over SSH on a VM or on this computer. It shows the plan before it creates or changes anything, helps with
+  the Google Cloud logins, and has a menu bar (tray) icon for the running VMs.
+- Open SSH sessions in the terminal of your choice: Ghostty, iTerm2, Terminal,
+  WezTerm, kitty, Alacritty or Warp on macOS; Ghostty, GNOME Terminal, Ptyxis,
+  Konsole and others on Linux; Windows Terminal, PowerShell, WezTerm or Alacritty
+  on Windows. The desktop app lists them under **Open in Another Terminal**,
+  `vmup ssh NAME --in TERMINAL` opens one from the command line, and `C` in the
+  interactive interface opens the preferred one, which is a new setting.
+  `vmup ssh NAME` opens a shell in the current terminal.
+- The desktop app can open a shell through a VM's transfer tunnel, with plain
+  `ssh`.
 - macOS release binaries are signed with a Developer ID certificate and
   notarized with Apple, removing the Gatekeeper "unidentified developer"
-  warning for archives downloaded in a browser. The pipeline is inert until the
-  signing credentials are configured; see RELEASING.md.
+  warning for archives downloaded in a browser.
 
 ### Changed
+- Several vmup processes can now run side by side. Creating, updating or
+  destroying a VM holds a per-VM lock and fails at once, naming the holder, if
+  another vmup is already changing that VM. Refreshing the list picks up tunnels
+  other vmup processes started.
+  Data disks have a lock of their own.
+- Creating a data disk under a name vmup already manages, and deleting one that
+  is still attached to a VM, are refused before Terraform runs.
 - GoReleaser is pinned to `~> v2.18` in the release workflow instead of
   floating on `~> v2`, so released asset names and signing behaviour cannot
   change between releases without an explicit bump.
@@ -21,6 +62,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - The outdated `binary_signs` + quill signing recipe in RELEASING.md, which
   referenced a config field that does not exist in GoReleaser OSS.
+
+### Fixed
+- Attaching a disk no longer formats it when the check for an existing
+  filesystem fails, for example because the connection dropped. The disk stays
+  attached and unmounted instead.
+- When a disk operation needed a login first, vmup ran it afterwards with the
+  settings of the disk selected in the list rather than the ones just entered.
 
 ## [1.9.0] - 2026-08-27
 
