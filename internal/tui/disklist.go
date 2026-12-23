@@ -1,10 +1,9 @@
 package tui
 
 import (
+	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -12,15 +11,16 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
-	"github.com/vindhyadatascience/vmup/internal/gcloud"
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 type diskEntry struct {
 	cfg    config.DiskConfig
-	status gcloud.DiskStatus
+	status core.Disk
 }
 
 type diskListModel struct {
+	core        *core.Core
 	disks       []diskEntry
 	cursor      int
 	loading     bool
@@ -88,10 +88,11 @@ type diskLayoutDoneMsg struct {
 	seq int
 }
 
-func newDiskListModel() diskListModel {
+func newDiskListModel(c *core.Core) diskListModel {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
 	return diskListModel{
+		core:         c,
 		loading:      true,
 		refreshStart: time.Now(),
 		spinner:      s,
@@ -102,92 +103,18 @@ func newDiskListModel() diskListModel {
 }
 
 func (m diskListModel) Init() tea.Cmd {
-	return tea.Batch(loadDiskList, m.spinner.Tick)
+	return tea.Batch(m.load, m.spinner.Tick)
 }
 
-func loadDiskList() tea.Msg {
-	// Load all local disk configs (filesystem, fast)
-	names := config.ListDisks()
-	var cfgs []config.DiskConfig
-	for _, name := range names {
-		tfvarsPath := filepath.Join(config.DiskDir(name), "terraform.tfvars")
-		cfg, err := config.LoadDiskTFVars(tfvarsPath)
-		if err != nil {
-			continue
-		}
-		cfgs = append(cfgs, cfg)
+// load fetches the disk list; it is a tea.Cmd.
+func (m diskListModel) load() tea.Msg {
+	// Without a cancellable context there is no error to report: a project that
+	// cannot be read shows as UNKNOWN.
+	listed, _ := m.core.ListDisks(context.Background())
+	disks := make([]diskEntry, len(listed))
+	for i, d := range listed {
+		disks[i] = diskEntry{cfg: d.Config, status: d}
 	}
-
-	// Collect unique project IDs
-	projectSet := make(map[string]bool)
-	for _, cfg := range cfgs {
-		projectSet[cfg.ProjectID] = true
-	}
-
-	// Fetch disks and instances per project in parallel
-	type projectData struct {
-		disks     map[string]gcloud.DiskInfo
-		instances map[string]gcloud.InstanceInfo
-	}
-	projectResults := make(map[string]*projectData)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	for project := range projectSet {
-		projectResults[project] = &projectData{}
-		wg.Add(2)
-
-		go func(p string) {
-			defer wg.Done()
-			disks, err := gcloud.FetchDisksByProject(p)
-			if err != nil {
-				disks = make(map[string]gcloud.DiskInfo)
-			}
-			mu.Lock()
-			projectResults[p].disks = disks
-			mu.Unlock()
-		}(project)
-
-		go func(p string) {
-			defer wg.Done()
-			instances, err := gcloud.FetchInstancesByProject(p)
-			if err != nil {
-				instances = make(map[string]gcloud.InstanceInfo)
-			}
-			mu.Lock()
-			projectResults[p].instances = instances
-			mu.Unlock()
-		}(project)
-	}
-	wg.Wait()
-
-	// Build disk entries from batch results
-	disks := make([]diskEntry, len(cfgs))
-	for i, cfg := range cfgs {
-		status := gcloud.DiskStatus{Status: "UNKNOWN"}
-		if pd, ok := projectResults[cfg.ProjectID]; ok {
-			if info, ok := pd.disks[cfg.Name]; ok {
-				status = gcloud.DiskStatus{
-					Status:   info.Status,
-					Users:    info.Users,
-					SizeGB:   info.SizeGB,
-					DiskType: info.DiskType,
-				}
-				// Get attachment mode from instance data
-				if len(info.Users) > 0 {
-					if instInfo, ok := pd.instances[info.Users[0]]; ok {
-						for _, ad := range instInfo.Disks {
-							if ad.DiskName == cfg.Name {
-								status.Mode = ad.Mode
-							}
-						}
-					}
-				}
-			}
-		}
-		disks[i] = diskEntry{cfg: cfg, status: status}
-	}
-
 	return diskListLoadedMsg{disks: disks}
 }
 
@@ -505,7 +432,7 @@ func (m diskListModel) Update(msg tea.Msg) (diskListModel, tea.Cmd) {
 			case "r":
 				m.loading = true
 				m.refreshStart = time.Now()
-				return m, tea.Batch(loadDiskList, m.spinner.Tick)
+				return m, tea.Batch(m.load, m.spinner.Tick)
 			case "q", "ctrl+c":
 				return m, tea.Quit
 			}
@@ -548,7 +475,7 @@ func (m diskListModel) Update(msg tea.Msg) (diskListModel, tea.Cmd) {
 			}
 		case "a":
 			disk := m.displayDisk(m.cursor)
-			if len(disk.status.Users) > 0 && disk.status.Mode == "READ_WRITE" {
+			if len(disk.status.Users) > 0 && disk.status.Mode == "rw" {
 				m.flashMsg = fmt.Sprintf("Disk is already attached in read/write mode to %s", disk.status.Users[0])
 				m.flashIsError = true
 				return m, nil
@@ -569,7 +496,7 @@ func (m diskListModel) Update(msg tea.Msg) (diskListModel, tea.Cmd) {
 		case "r":
 			m.loading = true
 			m.refreshStart = time.Now()
-			return m, tea.Batch(loadDiskList, m.spinner.Tick)
+			return m, tea.Batch(m.load, m.spinner.Tick)
 		case "?":
 			m.showHelp = true
 			return m, nil

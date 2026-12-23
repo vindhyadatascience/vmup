@@ -1,11 +1,12 @@
 package gcloud
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
 )
@@ -32,6 +33,11 @@ type TransferSpec struct {
 	Remote    string // path on the VM
 	Recurse   bool   // required when either side is a directory
 	Compress  bool
+
+	// Progress has scp draw its progress meter, which it only does on a
+	// terminal, so it gets one of its own; not available on Windows. ssh must
+	// then not stop to ask for a passphrase, which nobody would see.
+	Progress bool
 }
 
 // SCPCommand builds a `gcloud compute scp --tunnel-through-iap` invocation.
@@ -41,7 +47,7 @@ type TransferSpec struct {
 // the SSH key gcloud already manages. Note that scp takes --scp-flag and
 // --strict-host-key-checking rather than the --ssh-flag used elsewhere in this
 // package; passing --ssh-flag here is rejected by gcloud.
-func SCPCommand(cfg config.Config, spec TransferSpec) *exec.Cmd {
+func SCPCommand(ctx context.Context, cfg config.Config, spec TransferSpec) *exec.Cmd {
 	remote := fmt.Sprintf("%s:%s", cfg.VMName, spec.Remote)
 
 	args := []string{
@@ -58,13 +64,29 @@ func SCPCommand(cfg config.Config, spec TransferSpec) *exec.Cmd {
 		args = append(args, "--compress")
 	}
 
+	if spec.Progress {
+		args = append(args, "--scp-flag=-oBatchMode=yes")
+	}
+
 	if spec.Direction == Upload {
 		args = append(args, config.CanonicalPath(spec.Local), remote)
 	} else {
 		args = append(args, remote, config.CanonicalPath(spec.Local))
 	}
 
-	return exec.Command("gcloud", args...)
+	return command(ctx, args...)
+}
+
+// RunSCP runs a transfer, sending its output to out.
+func RunSCP(ctx context.Context, cfg config.Config, spec TransferSpec, out io.Writer) error {
+	cmd := SCPCommand(ctx, cfg, spec)
+	if spec.Progress {
+		if ran, err := runOnTerminal(cmd, out); ran {
+			return err
+		}
+	}
+	cmd.Stdout, cmd.Stderr = out, out
+	return cmd.Run()
 }
 
 // DescribeTransfer renders a one-line summary of a transfer, used as the first
@@ -111,8 +133,12 @@ func TransferCommands(cfg config.Config, localPort string) []string {
 	}
 }
 
-// TransferHint is the short reminder shown alongside the generated commands.
-func TransferHint(vmName string) string {
-	return strings.TrimSpace(fmt.Sprintf(
-		"The tunnel stays open until you close it (x on %s, or quitting vmup).", vmName))
+// TunnelSSHCommand opens a shell on the VM through a transfer tunnel, with the
+// options TransferCommands explains.
+func TunnelSSHCommand(cfg config.Config, localPort string) *exec.Cmd {
+	target := "localhost"
+	if cfg.Username != "" {
+		target = cfg.Username + "@" + target
+	}
+	return exec.Command("ssh", "-p", localPort, "-i", gcloudKeyPath(), "-o", "HostKeyAlias="+cfg.VMName, target)
 }

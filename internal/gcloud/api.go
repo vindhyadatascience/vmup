@@ -1,6 +1,7 @@
 package gcloud
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -51,12 +52,16 @@ func invalidateToken() {
 // --- HTTP helpers ---
 
 func apiGet(url string) ([]byte, error) {
+	return apiGetContext(context.Background(), url)
+}
+
+func apiGetContext(ctx context.Context, url string) ([]byte, error) {
 	token, err := getAccessToken()
 	if err != nil {
 		return nil, err
 	}
 
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +85,7 @@ func apiGet(url string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		req, _ = http.NewRequest("GET", url, nil)
+		req, _ = http.NewRequestWithContext(ctx, "GET", url, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err = httpClient.Do(req)
 		if err != nil {
@@ -127,9 +132,9 @@ type instancesAggregatedList struct {
 
 // FetchInstancesByProject returns a map of instance name → InstanceInfo
 // for all instances in the given project across all zones.
-func FetchInstancesByProject(projectID string) (map[string]InstanceInfo, error) {
+func FetchInstancesByProject(ctx context.Context, projectID string) (map[string]InstanceInfo, error) {
 	url := fmt.Sprintf("https://compute.googleapis.com/compute/v1/projects/%s/aggregated/instances", projectID)
-	body, err := apiGet(url)
+	body, err := apiGetContext(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -166,21 +171,32 @@ type DiskInfo struct {
 
 type disksAggregatedList struct {
 	Items map[string]struct {
-		Disks []struct {
-			Name   string   `json:"name"`
-			Status string   `json:"status"`
-			Users  []string `json:"users"`
-			SizeGb string   `json:"sizeGb"`
-			Type   string   `json:"type"`
-		} `json:"disks"`
+		Disks []diskResource `json:"disks"`
 	} `json:"items"`
+}
+
+// diskResource is the subset of the Compute disk resource we care about.
+type diskResource struct {
+	Name   string   `json:"name"`
+	Status string   `json:"status"`
+	Users  []string `json:"users"`
+	SizeGb string   `json:"sizeGb"`
+	Type   string   `json:"type"`
+}
+
+func (d diskResource) info() DiskInfo {
+	var users []string
+	for _, u := range d.Users {
+		users = append(users, path.Base(u))
+	}
+	return DiskInfo{Status: d.Status, Users: users, SizeGB: d.SizeGb, DiskType: path.Base(d.Type)}
 }
 
 // FetchDisksByProject returns a map of disk name → DiskInfo
 // for all disks in the given project across all zones.
-func FetchDisksByProject(projectID string) (map[string]DiskInfo, error) {
+func FetchDisksByProject(ctx context.Context, projectID string) (map[string]DiskInfo, error) {
 	url := fmt.Sprintf("https://compute.googleapis.com/compute/v1/projects/%s/aggregated/disks", projectID)
-	body, err := apiGet(url)
+	body, err := apiGetContext(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -193,16 +209,7 @@ func FetchDisksByProject(projectID string) (map[string]DiskInfo, error) {
 	result := make(map[string]DiskInfo)
 	for _, scopedList := range resp.Items {
 		for _, disk := range scopedList.Disks {
-			var users []string
-			for _, u := range disk.Users {
-				users = append(users, path.Base(u))
-			}
-			result[disk.Name] = DiskInfo{
-				Status:   disk.Status,
-				Users:    users,
-				SizeGB:   disk.SizeGb,
-				DiskType: path.Base(disk.Type),
-			}
+			result[disk.Name] = disk.info()
 		}
 	}
 	return result, nil

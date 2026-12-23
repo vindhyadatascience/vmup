@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	goversion "github.com/hashicorp/go-version"
 	"github.com/hashicorp/hc-install/product"
@@ -18,13 +19,26 @@ func BinDir() string {
 	return filepath.Join(config.BaseDir(), "bin")
 }
 
-func EnsureInstalled(ctx context.Context) (string, error) {
-	binDir := BinDir()
-	execPath := filepath.Join(binDir, "terraform")
-
-	if _, err := os.Stat(execPath); err == nil {
-		return execPath, nil
+// InstalledPath returns the path of vmup's own terraform binary, or "" if it has
+// not been installed yet.
+func InstalledPath() string {
+	name := "terraform"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
 	}
+	p := filepath.Join(BinDir(), name)
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
+}
+
+func EnsureInstalled(ctx context.Context) (string, error) {
+	if p := InstalledPath(); p != "" {
+		return p, nil
+	}
+
+	binDir := BinDir()
 
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return "", err

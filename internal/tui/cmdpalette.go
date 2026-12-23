@@ -453,6 +453,9 @@ func vmPaletteCommands(vms []vmEntry, cursor int, bgRunning bool, progressDone b
 			cmds = append(cmds, makeCommand("c", "connect", "Connect through SSH", catCreate, cmdColorCreate, func() tea.Msg {
 				return vmListActionMsg{action: actionSSH, cfg: vm.cfg}
 			}))
+			cmds = append(cmds, makeCommand("C", "connect-window", "Connect in a new terminal window", catCreate, cmdColorCreate, func() tea.Msg {
+				return vmListActionMsg{action: actionSSHWindow, cfg: vm.cfg}
+			}))
 			cmds = append(cmds, makeCommand("t", "copy-files", "Copy files to/from the VM", catCreate, cmdColorCreate, func() tea.Msg {
 				return vmListActionMsg{action: actionTransfer, cfg: vm.cfg}
 			}))
@@ -543,7 +546,7 @@ func diskPaletteCommands(disks []diskEntry, cursor int, bgRunning bool, progress
 		cmds = append(cmds, makeCommand("e", "edit-disk", "Resize disk", catModify, cmdColorModify, func() tea.Msg {
 			return diskListActionMsg{action: actionDiskResize, disk: disk}
 		}))
-		if !(len(disk.status.Users) > 0 && disk.status.Mode == "READ_WRITE") {
+		if !(len(disk.status.Users) > 0 && disk.status.Mode == "rw") {
 			cmds = append(cmds, makeCommand("a", "attach-disk", "Attach disk to VM", catModify, cmdColorModify, func() tea.Msg {
 				return diskListActionMsg{action: actionDiskAttach, disk: disk}
 			}))

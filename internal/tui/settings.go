@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 type settingsPhase int
@@ -33,6 +34,7 @@ type settingsModel struct {
 	form         *huh.Form
 	dataDir      *string
 	imageProject *string // optional GCP project to list custom images from
+	terminal     *string // ID of the preferred terminal program, or empty
 	original     string  // canonicalized value when screen opened
 	err          string
 	width        int
@@ -66,16 +68,18 @@ func newSettingsModel(width int) settingsModel {
 	current := config.DataDir()
 	dir := current
 	imageProject := config.LoadSettings().EffectiveImageProject()
+	terminal := core.GetSettings().Terminal
 
 	m := settingsModel{
 		phase:        settingsPhaseForm,
 		dataDir:      &dir,
 		imageProject: &imageProject,
+		terminal:     &terminal,
 		original:     current,
 		width:        width,
 	}
 
-	m.form = rebuildSettingsForm(m.dataDir, m.imageProject, width)
+	m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.terminal, width)
 	return m
 }
 
@@ -91,7 +95,7 @@ func (m settingsModel) Update(msg tea.Msg) (settingsModel, tea.Cmd) {
 			case settingsPhaseSummary:
 				m.phase = settingsPhaseForm
 				m.err = ""
-				m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.width)
+				m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.terminal, m.width)
 				return m, m.form.Init()
 			case settingsPhaseReview:
 				m.summaryForm, m.summaryChoice = buildSummaryForm(m.width)
@@ -147,6 +151,14 @@ func (m settingsModel) updateForm(msg tea.Msg) (settingsModel, tea.Cmd) {
 		s.ImageProject = &ip
 		_ = config.SaveSettings(s)
 
+		if *m.terminal != s.Terminal {
+			if err := core.SetTerminal(*m.terminal); err != nil {
+				m.err = err.Error()
+				m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.terminal, m.width)
+				return m, m.form.Init()
+			}
+		}
+
 		newDir := strings.TrimSpace(*m.dataDir)
 		if newDir == "" {
 			newDir = config.BaseDir()
@@ -163,12 +175,12 @@ func (m settingsModel) updateForm(msg tea.Msg) (settingsModel, tea.Cmd) {
 		newWithSep := newDir + string('/')
 		if strings.HasPrefix(newWithSep, oldWithSep) {
 			m.err = "New path cannot be inside the current data directory"
-			m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.width)
+			m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.terminal, m.width)
 			return m, m.form.Init()
 		}
 		if strings.HasPrefix(oldWithSep, newWithSep) {
 			m.err = "New path cannot be a parent of the current data directory"
-			m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.width)
+			m.form = rebuildSettingsForm(m.dataDir, m.imageProject, m.terminal, m.width)
 			return m, m.form.Init()
 		}
 
@@ -461,7 +473,26 @@ func buildSummaryForm(width int) (*huh.Form, *string) {
 	return f, &choice
 }
 
-func rebuildSettingsForm(dataDir, imageProject *string, width int) *huh.Form {
+// terminalOptions are the choices for the preferred terminal program, with
+// current among them even if it is no longer installed.
+func terminalOptions(current string) []huh.Option[string] {
+	automatic := "Automatic"
+	if t := core.DefaultTerminal(); t.Name != "" {
+		automatic += " (" + t.Name + ")"
+	}
+	options := []huh.Option[string]{huh.NewOption(automatic, "")}
+	found := current == ""
+	for _, t := range core.Terminals() {
+		options = append(options, huh.NewOption(t.Name, t.ID))
+		found = found || t.ID == current
+	}
+	if !found {
+		options = append(options, huh.NewOption(current+" (not installed)", current))
+	}
+	return options
+}
+
+func rebuildSettingsForm(dataDir, imageProject, terminal *string, width int) *huh.Form {
 	f := huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
@@ -472,6 +503,11 @@ func rebuildSettingsForm(dataDir, imageProject *string, width int) *huh.Form {
 				Title("Image Project (optional)").
 				Description("GCP project whose images are listed first when creating a VM; leave blank to show only standard public images").
 				Value(imageProject),
+			huh.NewSelect[string]().
+				Title("Terminal").
+				Description("Opens the window when you connect with C, here and in the desktop app").
+				Options(terminalOptions(*terminal)...).
+				Value(terminal),
 		),
 	).WithShowHelp(true).WithShowErrors(true)
 	if width > 0 {

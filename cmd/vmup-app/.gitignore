@@ -1,0 +1,8 @@
+/bin/
+/.task/
+/vmup-app
+*.syso
+# The build is not committed, but go:embed needs the directory to exist.
+/frontend/dist/*
+!/frontend/dist/.gitkeep
+/frontend/node_modules/

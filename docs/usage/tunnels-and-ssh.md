@@ -48,6 +48,36 @@ screen lists each tunnel's local URL.
 Press ++c++ on a running instance to open a full SSH session through IAP. The TUI
 suspends while the session is active and resumes when you exit the shell.
 
+From the command line, `vmup ssh NAME` does the same in the terminal you are in.
+
+### In another terminal
+
+vmup can also open the session in a new window of a terminal program you have
+installed:
+
+- In the TUI, press ++shift+c++ to use your preferred terminal.
+- In the desktop app, **More → Open in Another Terminal** lists them, the preferred
+  one first. (**Terminal** opens the session in the app itself.) **More → Open Shell
+  through Tunnel** uses the preferred terminal, and connects with plain `ssh` through a [transfer tunnel](#using-scp-rsync-and-sftp-directly).
+- On the command line, use `vmup ssh NAME --in ghostty`, or `--in preferred`.
+
+These are supported, by the name `--in` and the [settings](settings.md#terminal) take:
+
+| System | Terminals |
+| --- | --- |
+| macOS | `ghostty`, `terminal`, `iterm2`, `wezterm`, `kitty`, `alacritty`, `warp` |
+| Linux | `ghostty`, `x-terminal-emulator` (the system's choice on Debian and Ubuntu), `gnome-terminal`, `ptyxis`, `konsole`, `xfce4-terminal`, `kitty`, `alacritty`, `wezterm`, `foot`, `xterm` |
+| Windows | `windows-terminal`, `powershell`, `wezterm`, `alacritty` |
+
+If the connection fails, the window stays open so that you can read why.
+
+!!! note "Permission on macOS"
+    The first time you use Ghostty or iTerm2, macOS asks whether vmup (or the
+    terminal it runs in) may control it. If you say no, or do not answer within half
+    a minute, vmup starts a separate copy of Ghostty, or has iTerm2 open a script
+    instead. You can change the answer in **System Settings → Privacy & Security →
+    Automation**.
+
 ## Copying files
 
 Press ++t++ on a running instance to open the transfer form. Pick a direction,
