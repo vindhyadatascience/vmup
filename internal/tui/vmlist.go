@@ -22,14 +22,14 @@ type vmEntry struct {
 }
 
 type vmListModel struct {
-	vms         []vmEntry
-	cursor      int
-	loading     bool
-	loadingText string // custom loading text, empty = default
-	spinner     spinner.Model
-	flashMsg     string
-	flashIsError bool
-	core         *core.Core
+	vms           []vmEntry
+	cursor        int
+	loading       bool
+	loadingText   string // custom loading text, empty = default
+	spinner       spinner.Model
+	flashMsg      string
+	flashIsError  bool
+	core          *core.Core
 	lastRefreshed time.Time
 	refreshStart  time.Time
 

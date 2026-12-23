@@ -61,8 +61,8 @@ type configDoneMsg struct {
 type configCancelMsg struct{}
 
 type configDataReadyMsg struct {
-	rates        core.Rates
-	machineTypes []core.MachineType
+	rates         core.Rates
+	machineTypes  []core.MachineType
 	gcpProject    string              // detected from gcloud config
 	regionZones   map[string][]string // region → zones
 	editImageArch string              // architecture of the edited VM's locked image
@@ -85,12 +85,12 @@ const (
 // --- Model ---
 
 type configModel struct {
-	gc      core.GCloud
-	phase   configPhase
-	form    *huh.Form
-	cfg     *config.Config
-	isEdit  bool
-	spinner spinner.Model
+	gc        core.GCloud
+	phase     configPhase
+	form      *huh.Form
+	cfg       *config.Config
+	isEdit    bool
+	spinner   spinner.Model
 	loadStart time.Time
 
 	billingRates    core.Rates

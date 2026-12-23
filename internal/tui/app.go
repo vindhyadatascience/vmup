@@ -201,7 +201,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case cmdPaletteRefreshMsg:
 		if msg.tab == tabInstances {
 			a.vmlist.loading = true
-		a.vmlist.refreshStart = time.Now()
+			a.vmlist.refreshStart = time.Now()
 			return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick)
 		}
 		a.disklist.loading = true
@@ -367,7 +367,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					// Refresh VM list
 					a.vmlist.loading = true
-		a.vmlist.refreshStart = time.Now()
+					a.vmlist.refreshStart = time.Now()
 					return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick)
 				} else if a.bgSourceTab == tabDataDisks {
 					if doneMsg.err != nil {
@@ -381,7 +381,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					a.disklist.loading = true
 					a.disklist.refreshStart = time.Now()
 					a.vmlist.loading = true
-		a.vmlist.refreshStart = time.Now()
+					a.vmlist.refreshStart = time.Now()
 					return a, tea.Batch(a.disklist.load, a.disklist.spinner.Tick, a.vmlist.load, a.vmlist.spinner.Tick)
 				}
 			}
@@ -1110,7 +1110,7 @@ func (a App) refreshVMList() (App, tea.Cmd) {
 	a.screen = screenMain
 	a.activeTab = tabInstances
 	a.vmlist.loading = true
-		a.vmlist.refreshStart = time.Now()
+	a.vmlist.refreshStart = time.Now()
 	return a, tea.Batch(a.vmlist.load, a.vmlist.spinner.Tick)
 }
 
@@ -1348,7 +1348,7 @@ func (a App) refreshDiskList() (App, tea.Cmd) {
 	a.disklist.loading = true
 	a.disklist.refreshStart = time.Now()
 	a.vmlist.loading = true
-		a.vmlist.refreshStart = time.Now()
+	a.vmlist.refreshStart = time.Now()
 	return a, tea.Batch(a.disklist.load, a.disklist.spinner.Tick, a.vmlist.load, a.vmlist.spinner.Tick)
 }
 

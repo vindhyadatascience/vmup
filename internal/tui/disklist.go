@@ -20,12 +20,12 @@ type diskEntry struct {
 }
 
 type diskListModel struct {
-	core        *core.Core
-	disks       []diskEntry
-	cursor      int
-	loading     bool
-	loadingText string // custom loading text, empty = default
-	spinner     spinner.Model
+	core          *core.Core
+	disks         []diskEntry
+	cursor        int
+	loading       bool
+	loadingText   string // custom loading text, empty = default
+	spinner       spinner.Model
 	lastRefreshed time.Time
 	refreshStart  time.Time
 
