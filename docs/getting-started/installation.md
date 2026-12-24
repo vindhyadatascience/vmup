@@ -20,7 +20,7 @@ download the latest release, verify your platform, and put the binary on your `P
     ```
 
     !!! note "macOS Gatekeeper"
-        As of v1.9.1, release binaries are signed with a Developer ID certificate and
+        As of v1.10.0, release binaries are signed with a Developer ID certificate and
         notarized by Apple, so they run without a Gatekeeper prompt no matter how you
         install them. A notarization ticket cannot be stapled to a bare binary, so
         Gatekeeper verifies it online the first time a browser-downloaded copy runs —
