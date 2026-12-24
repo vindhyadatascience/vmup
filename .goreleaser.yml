@@ -45,7 +45,7 @@ notarize:
         key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
         key: "{{ .Env.MACOS_NOTARY_KEY }}"
         wait: true
-        timeout: 30m
+        timeout: 20m # the most Apple allows
 
 # The asset names below are a COMPATIBILITY CONTRACT. install.sh, install.ps1
 # and (once it ships) the self-updater compiled into every released binary all
