@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- New VMs install system updates each time they start. The startup script tried
+  to, but stopped at a question that nobody could answer. Updates run in the
+  background for a few minutes after a start and can restart Docker, which stops
+  running containers. Existing VMs keep the script they were made with.
+
 ## [1.10.1] - 2026-12-23
 
 ### Fixed
