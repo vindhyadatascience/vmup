@@ -106,6 +106,30 @@ locals {
 	EOF
 }
 
+locals {
+	# Runs at every boot, last because it can take minutes.
+	update_system = <<-EOF
+
+		# Update the system
+		(
+		# A new VM is reset once, seconds after its first boot (see
+		# restart_instance), which must not interrupt an update.
+		booted=/var/lib/vmup-booted
+		if [ ! -e $booted ]; then
+			touch $booted
+			sync
+			sleep 180
+		fi
+		# Nobody is there to answer questions; changed settings are kept.
+		export DEBIAN_FRONTEND=noninteractive
+		dpkg --configure -a --force-confdef --force-confold
+		apt-get -o DPkg::Lock::Timeout=600 update &&
+			apt-get -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade &&
+			echo "updates: done"
+		)
+	EOF
+}
+
 provider "google" {
 	project = var.project-id
 	region = var.region
@@ -150,14 +174,13 @@ resource "google_compute_instance" "default" {
 		#!/bin/bash
 		# Add user to docker group
 		sudo usermod -aG docker ${var.username}
-		sudo apt-get update && sudo apt-get dist-upgrade
 
 		# Generate temporary password for user
 		echo "Username=${var.username}" > /home/${var.username}/.env
 		echo "Password=${var.password}" >> /home/${var.username}/.env
 		echo "${var.username}:${var.password}" | sudo chpasswd
 		EOF
-		, local.tailscale ? local.join_tailnet : ""])
+		, local.tailscale ? local.join_tailnet : "", local.update_system])
 	}
 
 	# Only for reading the secret. Without one the VM has no service account.
