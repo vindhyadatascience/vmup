@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-24
+
 ### Fixed
 - New VMs install system updates each time they start. The startup script tried
   to, but stopped at a question that nobody could answer. Updates run in the
