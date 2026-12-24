@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - "v*"
-    branches: [signing-chain] # temporary, for the trial
   # A trial: builds, signs, notarizes and starts the binaries, releases nothing.
   workflow_dispatch:
 

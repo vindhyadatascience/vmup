@@ -3,12 +3,17 @@
 Releases are automated with [GoReleaser](https://goreleaser.com/) and GitHub
 Actions. Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which
 cross-compiles the binaries, signs and notarizes the macOS builds (once the
-credentials below exist), builds the archives + checksums, and publishes a
-GitHub Release.
+credentials below exist), builds the archives + checksums, and drafts a GitHub
+Release. It publishes the draft once both macOS binaries have started on a Mac.
+If that fails, the draft stays: delete it, and do not publish it by hand.
+
+To try all of that without releasing anything, run the workflow by hand on a
+branch: `gh workflow run release.yml --ref BRANCH`. Its signed macOS binaries
+can be downloaded from the run for a day.
 
 ```bash
-git tag v1.10.0
-git push origin v1.10.0
+git tag v1.10.1
+git push origin v1.10.1
 ```
 
 ## macOS signing and notarization
@@ -41,7 +46,9 @@ newline — on macOS `base64 -i <file>` already emits a single line.
 
 The `.p12` must bundle the **Developer ID Certification Authority (G2)**
 intermediate, not just the leaf certificate. A leaf-only export cannot build a
-complete chain and fails at signing time.
+complete chain and fails at signing time. It need not have Apple's root, which
+Keychain Access leaves out: `.github/signing/add-apple-root.sh` adds it for the
+signing. Without it, Apple notarizes the binaries but macOS kills them on launch.
 
 > **Before adding these secrets**, restrict who can create `v*` tags. The
 > release workflow triggers on tag push, and GitHub runs the workflow file
@@ -104,7 +111,9 @@ green. After each release:
 
    ```bash
    codesign -dv --verbose=4 ./vmup   # expect a Developer ID authority
+   codesign --verify --strict -vv ./vmup   # expect: satisfies its Designated Requirement
    spctl -a -vvv -t install ./vmup   # expect: accepted, source=Notarized Developer ID
+   ./vmup --version                  # the checks above can pass for one that does not start
    ```
 
 ### Why there is no stapled ticket
