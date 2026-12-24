@@ -8,7 +8,7 @@
 # (https://github.com/anchore/quill/issues/945).
 set -eu
 umask 077
-root=$(dirname "$0")/apple-root-ca.pem
+root=$(dirname "$0")/apple-root-ca.crt
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
