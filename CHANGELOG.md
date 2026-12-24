@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-23
+
+### Fixed
+- The macOS binaries start. Those of 1.10.0 were notarized, but macOS refused
+  to run them because their signature lacked Apple's root certificate. If you
+  have 1.10.0 on a Mac, run the install script again; `vmup update` cannot run.
+
+### Changed
+- A release is published only after its macOS binaries have started on an Intel
+  and an Apple silicon Mac.
+
 ## [1.10.0] - 2026-12-23
 
 ### Added
