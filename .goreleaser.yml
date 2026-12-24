@@ -60,3 +60,8 @@ archives:
 
 checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+
+# Published by the release workflow, once the macOS binaries have been started
+# on a Mac: notarized does not mean that they run.
+release:
+  draft: true

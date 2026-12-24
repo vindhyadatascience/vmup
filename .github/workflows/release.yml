@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+  # A trial: builds, signs, notarizes and starts the binaries, releases nothing.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -29,15 +31,73 @@ jobs:
       # "~> v2" because released asset names are a compatibility contract for
       # install.sh and the self-updater, and signing behaviour should not
       # change underneath a release without an explicit bump here.
+      - name: Complete the signing certificate's chain
+        id: certificate
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+        if: env.MACOS_SIGN_P12 != ''
+        run: |
+          sh .github/signing/add-apple-root.sh "$RUNNER_TEMP/signing.p12"
+          echo "file=$RUNNER_TEMP/signing.p12" >> "$GITHUB_OUTPUT"
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2.18"
-          args: release --clean
+          args: release --clean ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_P12: ${{ steps.certificate.outputs.file }}
           MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+
+      - name: Remove the signing certificate
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.p12"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/vmup_darwin_*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+    outputs:
+      signed: ${{ steps.certificate.outputs.file != '' }}
+
+  # Apple notarizes binaries that macOS then refuses to start, so start them.
+  try-macos:
+    needs: release
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: amd64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+
+      - name: Start vmup
+        run: |
+          tar xzf vmup_darwin_${{ matrix.arch }}.tar.gz vmup
+          ./vmup --version
+
+      - name: Check the signature
+        if: needs.release.outputs.signed == 'true'
+        run: |
+          codesign --verify --strict --verbose=2 vmup
+          spctl -a -vvv -t install vmup
+
+  publish:
+    needs: try-macos
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
