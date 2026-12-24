@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-23
+
 ### Added
 - Update checking and a `vmup update` command. vmup checks for a newer release
   in the background at most once a day and shows an unobtrusive badge in the

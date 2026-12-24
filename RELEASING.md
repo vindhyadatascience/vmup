@@ -7,8 +7,8 @@ credentials below exist), builds the archives + checksums, and publishes a
 GitHub Release.
 
 ```bash
-git tag v1.9.0
-git push origin v1.9.0
+git tag v1.10.0
+git push origin v1.10.0
 ```
 
 ## macOS signing and notarization
