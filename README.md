@@ -18,7 +18,7 @@ curl -fsSL https://raw.githubusercontent.com/vindhyadatascience/vmup/main/instal
 
 This downloads the latest release binary and installs it to `~/.local/bin`, or to the directory in `VMUP_INSTALL_DIR`. `vmup update` updates it later.
 
-> **macOS note:** release binaries are signed with a Developer ID certificate and notarized by Apple as of v1.10.0, so they run without a Gatekeeper prompt however you obtain them. Because a notarization ticket cannot be attached to a bare binary, Gatekeeper checks it online the first time — if you download a release archive in a browser on a machine with no network, it may still be refused until you reconnect.
+> **macOS note:** release binaries are signed with a Developer ID certificate and notarized by Apple as of v1.10.1, so they run without a Gatekeeper prompt however you obtain them. Because a notarization ticket cannot be attached to a bare binary, Gatekeeper checks it online the first time — if you download a release archive in a browser on a machine with no network, it may still be refused until you reconnect.
 
 ### Windows (PowerShell)
 
