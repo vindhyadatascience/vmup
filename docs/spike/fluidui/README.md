@@ -9,12 +9,19 @@ Run it from `cmd/vmup-fluid`:
 
     wails3 task run            # THEME=light or THEME=dark to force a theme
     wails3 task mcp            # MCP server on http://127.0.0.1:8765/mcp (MCP=host:port)
+    wails3 task fake           # like mcp, on a pretend Google Cloud with invented VMs
     wails3 task shot OUT=x.png # first frame to a PNG, then quit
     wails3 task cross          # CGO_ENABLED=0 builds for macOS, Windows and Linux
 
 ## Screenshots
 
-Taken through the MCP server on an M5 Pro at 1040x700 (2x).
+Taken at 1040x700 (2x) on the pretend Google Cloud of [TESTING.md](../../../TESTING.md):
+the VMs and the project are invented, and the shell has a temporary home directory and
+the prompt `demo$`. This repository is public, so take them only that way:
+
+    wails3 task fake THEME=light OFFSCREEN=1   # then drive it over MCP
+
+The first is `VMUP_FAKE_CLOUD=slow wails3 task shot`, where reading the VMs takes 20 s.
 
 | File | Screen |
 | --- | --- |

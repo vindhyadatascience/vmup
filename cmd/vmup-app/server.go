@@ -8,10 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -56,7 +52,7 @@ func run() error {
 			cloud.SetLogin(core.AuthLogin, false)
 			cloud.SetLogin(core.AuthADC, false)
 		}
-		if err := fakeHooks(&hooks, cloud); err != nil {
+		if err := fakecloud.Hooks(&hooks, cloud); err != nil {
 			return err
 		}
 		log.Print("using a pretend Google Cloud with its files in ", home)
@@ -77,51 +73,6 @@ func run() error {
 	defer svc.Stop()
 	go browsers.watch(svc, hooks.Emit)
 	return app.Run()
-}
-
-// fakeHooks keeps what App does outside of core from reaching anything real.
-func fakeHooks(hooks *desktop.Hooks, cloud *fakecloud.Cloud) error {
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	// Or zsh asks new users to set it up.
-	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".zshrc"), nil, 0o600); err != nil {
-		return err
-	}
-	hooks.OpenURL = func(url string) error {
-		log.Print("would open in the browser: ", url)
-		return nil
-	}
-	hooks.OpenTerminal = func(id string, cmd *exec.Cmd) error {
-		if id == "" {
-			id = "the preferred terminal"
-		}
-		log.Printf("would run in %s: %s", id, strings.Join(cmd.Args, " "))
-		return nil
-	}
-	hooks.SSHCommand = func(vm string) (*exec.Cmd, error) {
-		if _, err := core.SSHCommand(vm); err != nil {
-			return nil, err
-		}
-		return fakeSSH(vm), nil
-	}
-	hooks.LoginCommand = func(kind core.AuthKind) *exec.Cmd {
-		cloud.SetLogin(kind, true)
-		return exec.Command(self, "-version") // something that succeeds
-	}
-	return nil
-}
-
-// fakeSSH returns a shell that says it is on a VM. It is on this computer.
-func fakeSSH(vm string) *exec.Cmd {
-	const notice = "Pretending to be connected: this shell runs on your own computer."
-	if runtime.GOOS == "windows" {
-		return exec.Command("cmd.exe", "/k", "prompt "+vm+"$G$S & echo "+notice)
-	}
-	cmd := exec.Command("/bin/sh", "-c", `echo "$1"; PS1="you@$2:~\$ " ENV= exec /bin/sh -i`, "sh", notice, vm)
-	cmd.Dir = os.Getenv("HOME") // the temporary one
-	return cmd
 }
 
 // browsers keeps track of the pages that are open. Wails does not say when one

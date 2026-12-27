@@ -27,7 +27,7 @@ import (
 )
 
 // Project is the project everything is in.
-const Project = "demo-project"
+const Project = "example-project"
 
 const (
 	zone   = "us-central1-a"
@@ -39,6 +39,9 @@ const (
 type Cloud struct {
 	// Delay is roughly how long an operation takes. Set it before the first.
 	Delay time.Duration
+	// ReadDelay is how long reading the VMs takes, to see a front end wait for
+	// them. Set it before the first.
+	ReadDelay time.Duration
 
 	mu     sync.Mutex
 	logins map[core.AuthKind]bool
@@ -217,7 +220,12 @@ func (c *Cloud) WaitForSSH(ctx context.Context, cfg config.Config, _ time.Durati
 	return c.wait(ctx, 0.5)
 }
 
-func (c *Cloud) Instances(_ context.Context, project string) (map[string]gcloud.InstanceInfo, error) {
+func (c *Cloud) Instances(ctx context.Context, project string) (map[string]gcloud.InstanceInfo, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(c.ReadDelay):
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := map[string]gcloud.InstanceInfo{}
