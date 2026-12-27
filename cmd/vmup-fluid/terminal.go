@@ -1,0 +1,214 @@
+//go:build !linux || desktop
+
+package main
+
+import (
+	"fmt"
+	"log"
+	"math"
+	"runtime"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/fluidui"
+
+	"github.com/vindhyadatascience/vmup/internal/desktop"
+	"github.com/vindhyadatascience/vmup/internal/pty"
+)
+
+// fontSize is the terminals' font size in logical pixels.
+const fontSize = 13
+
+// termView connects a FluidUI terminal to one of the PTY manager's terminals.
+// It lives on the UI goroutine.
+type termView struct {
+	id     int
+	svc    *desktop.App
+	term   *fluidui.Terminal
+	offset int64 // how far the output has been written to term
+	quiet  bool  // replaying output whose queries were answered before
+	cols   int
+	rows   int
+}
+
+// syncTerminals adds a view for each terminal that is new in st and removes
+// those of terminals that are gone. It runs on the UI goroutine.
+func (s *screen) syncTerminals(st desktop.State) {
+	ids := map[int]bool{}
+	for _, t := range st.Terminals {
+		ids[t.ID] = true
+		if s.terms[t.ID] == nil {
+			if err := s.addTerminal(t.ID); err != nil {
+				log.Printf("terminal %d: %v", t.ID, err)
+				continue
+			}
+			s.active.Set(fmt.Sprint(t.ID)) // a new one is shown at once
+		}
+	}
+	for id, v := range s.terms {
+		if !ids[id] {
+			_ = s.ui.RemoveTree(v.term.Root().ID)
+			delete(s.terms, id)
+		}
+	}
+	// Show the chosen one, or the last if it is gone.
+	active := s.activeID()
+	if !ids[active] {
+		active = 0
+		if n := len(st.Terminals); n > 0 {
+			active = st.Terminals[n-1].ID
+		}
+		s.active.Set(fmt.Sprint(active))
+	}
+	s.showTerminal(active)
+}
+
+func (s *screen) showTerminal(id int) {
+	for tid, v := range s.terms {
+		v.term.Root().Hidden = tid != id
+	}
+	if v := s.terms[id]; v != nil {
+		s.ui.FocusWidget(v.term.Root().ID)
+	}
+}
+
+func (s *screen) addTerminal(id int) error {
+	v := &termView{id: id, svc: s.svc}
+	term, err := s.ui.AddTerminal(fluidui.TerminalOptions{
+		ID:         fmt.Sprintf("term-%d", id),
+		Parent:     "terms",
+		Flex:       &fluidui.FlexStyle{Grow: 1, MinWidth: fluidui.Px(0), MinHeight: fluidui.Px(0)},
+		Scrollback: 5000,
+		FontSize:   fontSize,
+		OnInput:    func(text string) { _ = s.svc.TypeInTerminal(id, text) },
+		OnResponse: func(text string) {
+			if !v.quiet {
+				_ = s.svc.TypeInTerminal(id, fixReply(text))
+			}
+		},
+		OnResize: func(cols, rows int) { // a program asked for 80 or 132 columns
+			v.cols, v.rows = cols, rows
+			_ = s.svc.ResizeTerminal(id, cols, rows)
+		},
+		OnLink: func(link string) { _ = s.svc.OpenLink(link) },
+	})
+	if err != nil {
+		return err
+	}
+	v.term = term
+	term.Root().OnKey = func(key fluidui.Key, mods fluidui.Modifiers) bool { return s.clipboardKey(v, key, mods) }
+	s.terms[id] = v
+	return v.attach()
+}
+
+// attach writes what the terminal has shown so far and takes the rest as it
+// comes.
+func (v *termView) attach() error {
+	r, err := v.svc.AttachTerminal(v.id)
+	if err != nil {
+		return err
+	}
+	_ = v.term.Clear()
+	if r.Cols > 0 && r.Rows > 0 && (v.cols == 0 || v.rows == 0) {
+		_ = v.term.Resize(r.Cols, r.Rows)
+	}
+	v.quiet = true
+	_, _ = v.term.Write(r.Restore)
+	seen := int(min(max(r.Seen-r.Offset, 0), int64(len(r.Data))))
+	_, _ = v.term.Write(r.Data[:seen])
+	v.quiet = false
+	_, _ = v.term.Write(r.Data[seen:])
+	v.offset = r.Offset + int64(len(r.Data))
+	v.svc.AckTerminal(v.id, v.offset)
+	return nil
+}
+
+// output writes a piece of output, unless it was written already. If some is
+// missing it attaches again.
+func (v *termView) output(out pty.Output) {
+	end := out.Offset + int64(len(out.Data))
+	switch {
+	case end <= v.offset:
+		return
+	case out.Offset > v.offset:
+		if err := v.attach(); err != nil {
+			log.Printf("terminal %d: %v", v.id, err)
+		}
+		return
+	}
+	_, _ = v.term.Write(out.Data[v.offset-out.Offset:])
+	v.offset = end
+	v.svc.AckTerminal(v.id, v.offset)
+}
+
+// fit sizes each terminal to fill its place, and tells its program. It runs
+// on the UI goroutine before each frame and reports whether it changed
+// anything.
+func (s *screen) fit() bool {
+	if want := s.activeID(); s.terms[want] != nil && s.terms[want].term.Root().Hidden {
+		s.showTerminal(want) // the user chose another tab
+	}
+	changed := false
+	cellW, lineH := fluidui.TerminalCellWidth(fontSize), math.Ceil(fontSize*1.55)
+	for _, v := range s.terms {
+		b := v.term.Root().Bounds
+		if v.term.Root().Hidden || b.W <= 0 || b.H <= 0 {
+			continue
+		}
+		// The screen is the cells and 8 pixels about them; keep clear of the
+		// scroll bar too, or the screen scrolls sideways.
+		cols := max(20, int((b.W-16-12)/cellW))
+		rows := max(4, int((b.H-16)/lineH))
+		if cols == v.cols && rows == v.rows {
+			continue
+		}
+		if err := v.term.Resize(cols, rows); err != nil {
+			continue
+		}
+		v.cols, v.rows = cols, rows
+		_ = v.svc.ResizeTerminal(v.id, cols, rows)
+		changed = true
+	}
+	return changed
+}
+
+// clipboardKey copies and pastes, which the toolkit's terminal leaves to the
+// application: Cmd-C and Cmd-V on macOS, Ctrl-Shift-C and Ctrl-Shift-V
+// elsewhere, where Ctrl-C has to reach the program.
+func (s *screen) clipboardKey(v *termView, key fluidui.Key, mods fluidui.Modifiers) bool {
+	shortcut := mods.Meta && !mods.Control && !mods.Alt
+	if runtime.GOOS != "darwin" {
+		shortcut = mods.Control && mods.Shift && !mods.Alt && !mods.Meta
+	}
+	if !shortcut {
+		return false
+	}
+	switch key {
+	case "c", "C":
+		v.term.CopySelection()
+		return true
+	case "v", "V":
+		s.ui.ReadClipboardText(func(text string, err error) {
+			if err == nil && text != "" {
+				_ = v.term.SendPaste(text)
+			}
+		})
+		return true
+	}
+	return false
+}
+
+// fixReply works around the toolkit's terminal (Wails v3.2.0) answering
+// XTQMODKEYS, CSI ? 4 m, with the report wrapped in a DCS: ESC P 1 $ r
+// CSI > 4 ; 2 m ESC \. xterm sends the CSI alone, which is what vim expects:
+// vim takes what it cannot parse for typed keys, and asks again and again.
+func fixReply(text string) string {
+	inner, ok := strings.CutPrefix(text, "\x1bP1$r\x1b[>4")
+	if !ok {
+		return text
+	}
+	inner, ok = strings.CutSuffix(inner, "\x1b\\")
+	if !ok {
+		return text
+	}
+	return "\x1b[>4" + inner
+}
