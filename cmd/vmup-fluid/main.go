@@ -11,7 +11,8 @@
 //
 // Set WAILS_FLUIDUI_MCP=127.0.0.1:8765 to inspect, drive and screenshot the
 // running window over MCP at http://127.0.0.1:8765/mcp (not in production
-// builds).
+// builds). Set VMUP_FAKE_CLOUD=1 for a pretend Google Cloud, also not in
+// production builds, and VMUP_OFFSCREEN=1 to keep the window off the screen.
 package main
 
 import (
@@ -27,13 +28,15 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui/skins"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/window"
 
-	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 	"github.com/vindhyadatascience/vmup/internal/pty"
 )
 
 // version is set by the Taskfile with -X main.version.
 var version = "dev"
+
+// fakeEnv is the variable that replaces Google Cloud with a pretend one.
+const fakeEnv = "VMUP_FAKE_CLOUD"
 
 func main() {
 	flags := flag.NewFlagSet("vmup-fluid", flag.ContinueOnError)
@@ -54,7 +57,7 @@ func run() error {
 		win *application.WebviewWindow
 	)
 	s := newScreen()
-	svc := desktop.New(core.New("app"), version, desktop.Hooks{
+	hooks := desktop.Hooks{
 		Emit: func(name string, data any) {
 			if out, ok := data.(pty.Output); ok && name == desktop.EventTerm {
 				s.output(out)
@@ -68,16 +71,25 @@ func run() error {
 		},
 		OpenURL: func(url string) error { return app.Browser.OpenURL(url) },
 		Quit:    func() { app.Quit() },
-	})
+	}
+	c, done, err := newCore(&hooks)
+	if err != nil {
+		return err
+	}
+	defer done()
+	svc := desktop.New(c, version, hooks)
 	s.svc = svc
 
 	app = application.New(application.Options{
 		Name:        "vmup",
 		Description: "Manage Google Cloud VMs and their tunnels",
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
-		OnShutdown:  svc.Stop,
+		OnShutdown: func() { // on macOS the process ends without Run returning
+			svc.Stop()
+			done()
+		},
 	})
-	win = app.Window.NewFluidUIWindow(application.FluidUIWindowOptions{
+	options := application.FluidUIWindowOptions{
 		Name:      "main",
 		Title:     "vmup",
 		Width:     1040,
@@ -93,7 +105,15 @@ func run() error {
 			// second, for ever.
 			v.NextUpdate = func() time.Duration { return -1 }
 		})),
-	})
+	}
+	if os.Getenv("VMUP_OFFSCREEN") == "1" {
+		// Far past any display, for automation: it is not in anyone's way, and is
+		// drawn even while the screen is locked. macOS moves a window with a frame
+		// back onto the screen.
+		options.Frameless, options.ShowInactive = true, true
+		options.InitialPosition, options.X, options.Y = application.WindowXY, -32000, -32000
+	}
+	win = app.Window.NewFluidUIWindow(options)
 	win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) { svc.SetVisible(true) })
 	win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { svc.SetVisible(true) })
 	win.OnWindowEvent(events.Common.WindowMinimise, func(*application.WindowEvent) { svc.SetVisible(false) })

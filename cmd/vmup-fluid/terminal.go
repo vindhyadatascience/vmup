@@ -95,7 +95,11 @@ func (s *screen) addTerminal(id int) error {
 		return err
 	}
 	v.term = term
-	term.Root().OnKey = func(key fluidui.Key, mods fluidui.Modifiers) bool { return s.clipboardKey(v, key, mods) }
+	// The terminal's own handler sends Enter, the arrows, Ctrl-C and so on.
+	send := term.Root().OnKey
+	term.Root().OnKey = func(key fluidui.Key, mods fluidui.Modifiers) bool {
+		return s.clipboardKey(v, key, mods) || send != nil && send(key, mods)
+	}
 	s.terms[id] = v
 	return v.attach()
 }

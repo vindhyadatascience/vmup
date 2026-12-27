@@ -36,17 +36,21 @@ begins with the same things:
 - VMs `analysis` (running, one of its two tunnels open), `training` and
   `fail-to-start` (both stopped)
 - Disks `datasets` (attached to `analysis`) and `scratch` (blank)
-- A disk `unmanaged` in project `demo-project`, zone `us-central1-a`, to import
+- A disk `unmanaged` in project `example-project`, zone `us-central1-a`, to import
 
 Creating, starting, attaching or copying something whose name begins with `fail`
 fails. `VMUP_FAKE_CLOUD=logged-out` begins without the Google Cloud logins, to see
 the setup page; logging in there always works.
 
 A terminal on this computer is real: what you type there is run, in the temporary
-home directory. One on a VM is only another such shell.
+home directory, with the prompt `demo$`. One on a VM is only another such shell.
 
 Links to tunnels and terminals outside of the app are only written to the log. The data directory
 can only be moved within the temporary home directory.
+
+The FluidUI spike has it too: `wails3 task fake` in `cmd/vmup-fluid` opens its
+window on the pretend cloud. Take screenshots that others will see on the pretend
+cloud, never with your real VMs.
 
 ### Driving it
 

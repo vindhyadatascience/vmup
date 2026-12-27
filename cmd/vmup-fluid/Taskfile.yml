@@ -8,10 +8,13 @@ version: '3'
 #   wails3 task run      build and start it
 #   wails3 task mcp      start it with its MCP server on MCP=127.0.0.1:8765, to
 #                        inspect, drive and screenshot the window from an agent
+#   wails3 task fake     the same on a pretend Google Cloud, with invented VMs and
+#                        files in a temporary home directory: for screenshots
 #   wails3 task shot     draw the first frame to OUT=shot.png and quit
 #   wails3 task cross    build for macOS, Windows and Linux with CGO_ENABLED=0
 #
-# THEME=light or dark draws the window that way whatever the desktop is.
+# OFFSCREEN=1 keeps the window of fake off the screen, where it is drawn even while
+# the screen is locked. THEME=light or dark draws the window that way whatever the desktop is.
 
 vars:
   APP_NAME: vmup-fluid
@@ -49,6 +52,14 @@ tasks:
         vars: {DEV: "true"}
       - echo "MCP server at http://{{.MCP}}/mcp"
       - VMUP_THEME={{.THEME}} WAILS_FLUIDUI_MCP={{.MCP}} ./{{.BINARY}}
+
+  fake:
+    summary: Starts a development build on a pretend Google Cloud, with its MCP server at http://MCP/mcp
+    cmds:
+      - task: build
+        vars: {DEV: "true"}
+      - echo "MCP server at http://{{.MCP}}/mcp"
+      - VMUP_FAKE_CLOUD=1 VMUP_OFFSCREEN={{.OFFSCREEN}} VMUP_THEME={{.THEME}} WAILS_FLUIDUI_MCP={{.MCP}} ./{{.BINARY}}
 
   shot:
     summary: Draws the window's first frame to OUT (default shot.png) and quits
