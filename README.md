@@ -92,7 +92,7 @@ There is no download yet. To run it from source you need, besides Go and `gcloud
 - The Wails CLI, in the version `go.mod` names:
 
   ```bash
-  go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+  go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
   ```
 
 - macOS: the Xcode command line tools (`xcode-select --install`). Linux: a C compiler and the GTK 4 and WebKitGTK 6.0 development packages (`libgtk-4-dev libwebkitgtk-6.0-dev` on Debian and Ubuntu).
