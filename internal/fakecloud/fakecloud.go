@@ -67,6 +67,21 @@ type disk struct {
 // home directory of this process, so that the real ~/.vmup is neither read nor
 // written, and has to be called before anything reads vmup's settings.
 func New(home, frontEnd string) (*core.Core, *Cloud, error) {
+	c, cloud, err := NewEmpty(home, frontEnd)
+	if err == nil {
+		err = cloud.seed()
+	}
+	if err == nil {
+		err = c.Tunnels.StartTunnel(config.Config{VMName: "analysis"}, config.PortPair{Local: "8787", Remote: "8787"})
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, cloud, nil
+}
+
+// NewEmpty is New without the VMs and disks.
+func NewEmpty(home, frontEnd string) (*core.Core, *Cloud, error) {
 	home = config.CanonicalPath(home)
 	for _, name := range []string{"HOME", "USERPROFILE"} {
 		if err := os.Setenv(name, home); err != nil {
@@ -82,13 +97,7 @@ func New(home, frontEnd string) (*core.Core, *Cloud, error) {
 		vms:    map[key]*instance{},
 		disks:  map[key]*disk{},
 	}
-	if err := c.seed(); err != nil {
-		return nil, nil, err
-	}
 	t := &tunnels{up: map[string]map[string]int{}, nextPID: 1000}
-	if err := t.StartTunnel(config.Config{VMName: "analysis"}, config.PortPair{Local: "8787", Remote: "8787"}); err != nil {
-		return nil, nil, err
-	}
 	return &core.Core{
 		GCloud:     c,
 		Terraform:  c,
@@ -105,15 +114,9 @@ func (c *Cloud) seed() error {
 		{"training", "n2-standard-8", "6006:6006", "TERMINATED"},
 		{"fail-to-start", "e2-standard-2", "8080:80", "TERMINATED"},
 	} {
-		err := config.WriteTFVars(filepath.Join(config.ProjectDir(vm.name), "terraform.tfvars"), config.Config{
-			VMName: vm.name, ProjectID: Project, Region: region, Zone: zone, MachineType: vm.machine, PortMapping: vm.ports,
-			Username: "demo", UserDomain: "example.com", Password: "not-a-secret", Timestamp: "20260101000000",
-			Image: "debian-12", ImageProject: "debian-cloud", BootDiskSize: "20",
-		})
-		if err != nil {
+		if err := c.AddVM(vm.name, vm.machine, vm.ports, vm.status); err != nil {
 			return err
 		}
-		c.vms[key{Project, vm.name}] = &instance{status: vm.status, zone: zone}
 	}
 	for _, d := range []config.DiskConfig{
 		{Name: "datasets", DiskType: "pd-balanced", SizeGB: "200", Formatted: "true"},
@@ -130,6 +133,22 @@ func (c *Cloud) seed() error {
 	// Not managed by vmup yet: there to be imported.
 	c.disks[key{Project, "unmanaged"}] = &disk{zone: zone, kind: "pd-standard", sizeGB: "100",
 		users: map[string]string{}, filesystem: true}
+	return nil
+}
+
+// AddVM adds a VM with that status, as Compute Engine calls it.
+func (c *Cloud) AddVM(name, machine, ports, status string) error {
+	err := config.WriteTFVars(filepath.Join(config.ProjectDir(name), "terraform.tfvars"), config.Config{
+		VMName: name, ProjectID: Project, Region: region, Zone: zone, MachineType: machine, PortMapping: ports,
+		Username: "demo", UserDomain: "example.com", Password: "not-a-secret", Timestamp: "20260101000000",
+		Image: "debian-12", ImageProject: "debian-cloud", BootDiskSize: "20",
+	})
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.vms[key{Project, name}] = &instance{status: status, zone: zone}
 	return nil
 }
 
