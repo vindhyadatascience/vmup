@@ -15,23 +15,28 @@ import (
 
 // newCore returns the real thing, or with VMUP_FAKE_CLOUD=1 the pretend Google
 // Cloud that the browser test mode of cmd/vmup-app has (see TESTING.md), and
-// changes hooks to match. With "slow" reading the VMs takes a while. Call done
-// at the end.
+// changes hooks to match. With "slow" reading the VMs takes a while, "empty" has
+// none, "many" has more of them, and "setup" is not logged in. Call done at the
+// end.
 func newCore(hooks *desktop.Hooks) (c *core.Core, done func(), err error) {
 	mode := os.Getenv(fakeEnv)
 	switch mode {
 	case "", "0":
 		return core.New("app"), func() {}, nil
-	case "1", "slow":
+	case "1", "slow", "empty", "many", "setup":
 	default:
-		return nil, nil, fmt.Errorf("%s is %q; use 1 or slow", fakeEnv, mode)
+		return nil, nil, fmt.Errorf("%s is %q; use 1, slow, empty, many or setup", fakeEnv, mode)
 	}
 	home, err := os.MkdirTemp("", "vmup-fake-")
 	if err != nil {
 		return nil, nil, err
 	}
 	done = func() { _ = os.RemoveAll(home) }
-	c, cloud, err := fakecloud.New(home, "app")
+	open := fakecloud.New
+	if mode == "empty" {
+		open = fakecloud.NewEmpty
+	}
+	c, cloud, err := open(home, "app")
 	if err == nil {
 		err = fakecloud.Hooks(hooks, cloud)
 	}
@@ -39,9 +44,40 @@ func newCore(hooks *desktop.Hooks) (c *core.Core, done func(), err error) {
 		done()
 		return nil, nil, err
 	}
-	if mode == "slow" {
-		cloud.ReadDelay = 20 * time.Second
+	if err := arrange(cloud, mode); err != nil {
+		done()
+		return nil, nil, err
+	}
+	// Something neutral for the screenshots.
+	if err := core.SetImageProject("example-images"); err != nil {
+		done()
+		return nil, nil, err
 	}
 	log.Print("using a pretend Google Cloud with its files in ", home)
 	return c, done, nil
+}
+
+func arrange(cloud *fakecloud.Cloud, mode string) error {
+	switch mode {
+	case "slow":
+		cloud.ReadDelay = 20 * time.Second
+	case "setup":
+		cloud.SetLogin(core.AuthLogin, false)
+		cloud.SetLogin(core.AuthADC, false)
+	case "many":
+		for _, vm := range [][4]string{
+			{"single-cell-rna-seq-integration-benchmark-2026", "n2-highmem-32", "8787:8787,8888:8888,6006:6006", "RUNNING"},
+			{"genome-browser", "e2-small", "8080:80", "TERMINATED"},
+			{"imaging-pipeline", "n2-standard-16", "", "SUSPENDED"},
+			{"proteomics", "e2-standard-8", "8788:8787", "TERMINATED"},
+			{"shiny-demo", "e2-small", "3838:3838", "TERMINATED"},
+			{"teaching-2027", "e2-standard-4", "8789:8787", "STOPPING"},
+			{"variant-calling", "n2-highmem-16", "", "TERMINATED"},
+		} {
+			if err := cloud.AddVM(vm[0], vm[1], vm[2], vm[3]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

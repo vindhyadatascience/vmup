@@ -1,10 +1,9 @@
 //go:build !linux || desktop
 
-// Command vmup-fluid is a spike: the vmup desktop app drawn with Wails FluidUI,
-// a Go widget toolkit painted on the GPU, instead of React in a web view. It
-// shows the VMs, starts and stops them, and has terminals on the same PTY
-// manager the React app uses. What it does is in internal/desktop, as for
-// cmd/vmup-app; this package only draws it.
+// Command vmup-fluid is the vmup desktop app drawn with Wails FluidUI, a Go
+// widget toolkit painted on the GPU, instead of React in a web view. What it
+// does is in internal/desktop, as for cmd/vmup-app; this package only draws it.
+// docs/design/desktop.md is its design.
 //
 // On Linux it needs the GTK 4 development files, so there it is only compiled
 // with the build tag "desktop". With CGO_ENABLED=0 it needs the tag "purego".
@@ -13,6 +12,7 @@
 // running window over MCP at http://127.0.0.1:8765/mcp (not in production
 // builds). Set VMUP_FAKE_CLOUD=1 for a pretend Google Cloud, also not in
 // production builds, and VMUP_OFFSCREEN=1 to keep the window off the screen.
+// VMUP_THEME=light or dark and VMUP_SIZE=800x560 are for screenshots.
 package main
 
 import (
@@ -20,12 +20,11 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/fluidui"
-	"github.com/wailsapp/wails/v3/pkg/fluidui/skins"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/window"
 
 	"github.com/vindhyadatascience/vmup/internal/desktop"
@@ -58,9 +57,12 @@ func run() error {
 	)
 	s := newScreen()
 	hooks := desktop.Hooks{
-		Emit: func(name string, data any) {
-			if out, ok := data.(pty.Output); ok && name == desktop.EventTerm {
-				s.output(out)
+		Emit: func(_ string, data any) {
+			switch data := data.(type) {
+			case pty.Output:
+				s.output(data)
+			case []desktop.Line:
+				s.addLines(data)
 			}
 		},
 		StateChanged: s.setState,
@@ -89,22 +91,33 @@ func run() error {
 			done()
 		},
 	})
+	s.setClipboard = app.Clipboard.SetText
+	s.pickPath = func(folder bool) (string, error) {
+		return app.Dialog.OpenFile().CanChooseFiles(!folder).CanChooseDirectories(folder).PromptForSingleSelection()
+	}
+	width, height := 1040, 700
+	if size := os.Getenv("VMUP_SIZE"); size != "" {
+		if _, err := fmt.Sscanf(size, "%dx%d", &width, &height); err != nil {
+			return fmt.Errorf("VMUP_SIZE is %q; use one like 800x560", size)
+		}
+	}
 	options := application.FluidUIWindowOptions{
-		Name:      "main",
-		Title:     "vmup",
-		Width:     1040,
-		Height:    700,
-		MinWidth:  720,
-		MinHeight: 460,
+		Name:           "main",
+		Title:          "vmup",
+		Width:          width,
+		Height:         height,
+		MinWidth:       720,
+		MinHeight:      460,
+		EnableFileDrop: true,
+		Mac:            application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
 		Content: window.Content(s.content, window.WithView(func(v *window.View) {
-			forceTheme(v, os.Getenv("VMUP_THEME"))
-			s.attach(v)
-			v.Update = s.fit
-			// Update is only for fitting the terminals after a layout, which
+			s.attach(v, os.Getenv("VMUP_THEME"))
+			v.Update = s.update
+			// Update is only for what follows from a layout, which
 			// paints anyway: without this the window would look at it 60 times a
 			// second, for ever.
 			v.NextUpdate = func() time.Duration { return -1 }
-		})),
+		}), window.Theme(look())),
 	}
 	if os.Getenv("VMUP_OFFSCREEN") == "1" {
 		// Far past any display, for automation: it is not in anyone's way, and is
@@ -112,6 +125,9 @@ func run() error {
 		// back onto the screen.
 		options.Frameless, options.ShowInactive = true, true
 		options.InitialPosition, options.X, options.Y = application.WindowXY, -32000, -32000
+	}
+	if runtime.GOOS == "darwin" {
+		app.Menu.Set(menuBar(s, func() { win.Close() }))
 	}
 	win = app.Window.NewFluidUIWindow(options)
 	win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) { svc.SetVisible(true) })
@@ -122,18 +138,4 @@ func run() error {
 		svc.Start()
 	})
 	return app.Run()
-}
-
-// forceTheme draws the window light or dark whatever the desktop is, for
-// screenshots: VMUP_THEME=light or dark. Anything else follows the desktop.
-func forceTheme(v *window.View, theme string) {
-	family, ok := skins.Lookup(skins.Borealis)
-	if !ok || theme != "light" && theme != "dark" {
-		return
-	}
-	v.Theme = family.Light
-	if theme == "dark" {
-		v.Theme = family.Dark
-	}
-	v.OnSystemPreferences = func(fluidui.SystemPreferences) {}
 }

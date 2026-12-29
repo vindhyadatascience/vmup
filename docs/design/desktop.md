@@ -1,0 +1,387 @@
+# The design of the desktop app
+
+This is the design that `cmd/vmup-fluid` implements and that the rest of the port to
+FluidUI follows. The code is the reference for exact values: tokens are in `theme.go`,
+shared components in `ui.go`. Change this page and the code together.
+
+Contents: [principles](#principles) · [structure](#structure) · [layout](#layout) ·
+[tokens](#tokens) · [components](#components) · [states](#states) ·
+[screens](#screens) · [keyboard](#keyboard) · [toolkit notes](#toolkit-notes) ·
+[not done yet](#not-done-yet) · [round log](#round-log)
+
+![A running VM](screens/light-1040x700/vm-overview.png)
+
+## Principles
+
+1. **The machine is the place.** People come to use a VM. Its tunnels, terminals, files
+   and history are on its own page, not in app-wide sections.
+2. **One primary action per view**, filled with the primary colour: Start on a stopped
+   VM, Open tunnels or Open in browser on a running one, New disk… on the disks page.
+   Everything else is outlined or plain text. Stop is never primary.
+3. **The terminal gets the room.** It has no frame, no card and no second title bar.
+4. **Say it in words.** Status is a shape, a colour and a word. Raw values such as
+   `TERMINATED` are not shown.
+5. **What costs money or loses something asks first**; everything else just happens.
+   Destroying a VM needs its name typed.
+6. **Long work never blocks.** It is reported where it was started, in the sidebar and
+   in Activity, and can be left alone.
+
+## Structure
+
+```
+Sidebar                      Page
+├ Refresh                    ├ Machine
+├ Search ⌘K (palette)        │  ├ Overview   tunnels, signing in, disks, machine
+├ Machines  + ⋯              │  ├ Files      upload, download, recent copies
+│  ├ each VM                 │  ├ Activity   this VM's operations and their logs
+│  └ This computer           │  └ terminals  one tab each, or side by side
+├ Data disks      count      ├ Data disks
+├ Activity        running    ├ Activity (all)
+└ Settings                   ├ Settings
+                             └ New VM / Edit VM, Setup, Create your first VM
+```
+
+Alternatives that were rejected:
+
+| Alternative | Why not |
+| --- | --- |
+| Sections first (VMs, Tunnels, Transfers, Terminals) | Each task on one VM crosses three sections, and each section asks "which VM?" again. |
+| A page with a list of VMs, then a detail page | The sidebar already is that list, always in sight. It would be an extra click each time. |
+| Terminals docked under the details | Both get half the height; at 560 px a terminal has 12 lines. A tab gives it everything, and details are one click away. |
+| Terminals in one app-wide area | With several VMs it is unclear which one a shell belongs to. The sidebar counts each VM's terminals instead. |
+| Transfer as a section | A copy always has a VM at one end. Files is a tab of it, and running copies are in Activity too. |
+
+"This computer" is in the list of machines because a shell there is the same thing as a
+shell on a VM. It has no other tabs.
+
+## Layout
+
+| Part | Size |
+| --- | --- |
+| Sidebar | 236 wide; 204 when the window is under 900 |
+| Header (name, status, actions) | 52 high |
+| Strip of tabs | 36 high |
+| Content of a page | padding 24, at most 920 wide; 1320 with three columns |
+| Forms and settings | at most 640 wide |
+| Rows of the sidebar | 44 high for machines, 2 apart |
+
+The smallest supported size is 800x560. What changes with the size:
+
+| | under 900 | 900 to 1359 | from 1360 |
+| --- | --- | --- | --- |
+| Overview | 1 column | 2 columns (1 below about 980) | 3 columns |
+| Pairs of fields in a form | stacked | side by side | side by side |
+| Activity | list above the log | list beside the log | list beside the log |
+| Split terminals | the active one only | side by side | side by side |
+
+- The header, the strip and banners stay; only the page under them scrolls. In the
+  sidebar only the machines scroll, and the selected one is scrolled into sight.
+- Long names end in "…" in the sidebar and in the header. The status and the buttons
+  beside them are never pushed out. The image shows the longest name in a small window:
+
+![Many VMs, small window](screens/light-800x560/many-vms.png)
+
+- On macOS the title bar is hidden and the traffic lights sit in the top strip of the
+  sidebar, left of Refresh. When only the terminal is shown its tabs start right of them.
+
+## Tokens
+
+**Spacing** is 4, 8, 12, 16, 20, 24, 32. Inside a row 8 or 12, between cards 24,
+padding of a page 24.
+
+**Type** is the toolkit's sans; the terminal's monospace is for what people copy or type
+(user names, commands, logs).
+
+| Token | Size | For |
+| --- | --- | --- |
+| `textSmall` | 12 | second lines, help under fields, facts' names |
+| `textBody` | 13 | everything else; weight 500 on controls, 600 on names and section titles |
+| `textTitle` | 15, 600 | the title of a page |
+| `textLarge` | 20, 600 | the title of setup |
+
+**Radii**: 10 for cards, 6 for rows and controls.
+
+**Colours** (light / dark):
+
+| Token | Light | Dark | For |
+| --- | --- | --- | --- |
+| Background | `#f8f7f4` | `#26262e` | page |
+| Sidebar | `#efede6` | `#1f1f26` | sidebar |
+| Card | `#ffffff` | `#2f2f38` | cards, inputs |
+| Foreground | `#2b2b3a` | `#ececf2` | text |
+| Muted text | `#62626f` | `#a9a9ba` | second lines |
+| Primary | `#542f83` | `#6464cf` | the primary action |
+| Accent, its text | `#e6def0`, `#42246a` | `#3a385e`, `#e2e2ff` | the selected row |
+| Border | `#dedbd0` | `#454552` | cards, rules |
+| Input edge | `#b9b5a8` | `#6a6a7c` | inputs and outline buttons |
+| Focus ring | `#7d55b3` | `#a3a3f5` | keyboard focus |
+| ok, wash | `#1f7a4a`, `#e6f2ea` | `#63c995`, `#26392f` | running, open, done |
+| warn, wash | `#8a5600`, `#f9efdc` | `#e8b45a`, `#40372a` | changing, attention |
+| bad, wash | `#b3261e`, `#fbe9e7` | `#f28b82`, `#452d30` | failed, destructive |
+| info wash | `#eee8f5` | `#33334d` | banner of something running |
+| Disabled fill, text | `#eceae3`, `#9b9a9f` | `#2c2c35`, `#71717f` | what cannot be used |
+| Terminal | `#ffffff` | `#1a1a20` | its background; 16 ANSI colours are in `theme.go` |
+
+`TestTextIsLegible` holds text and status colours to a contrast of 4.5 on every surface
+they are used on, including the selected row. Disabled text is exempt on purpose.
+
+## Components
+
+| Component | Rules |
+| --- | --- |
+| Primary button | One per view. An icon only if it says more than the word. |
+| Outline button | Other actions in headers, rows and dialogs. Its edge is as strong as an input's. |
+| Text button (`link`) | Actions beside a section's title or in a banner. Its text lines up with the card's edge. |
+| Icon button | Only for refresh, add, more, copy, show, close, split and full height. Always has a tooltip and an accessible name. |
+| "…" after a label | More is asked before anything happens. |
+| Status glyph | Filled circle: running. Ring: stopped or suspended. Half circle: changing. Triangle: something else. Never alone: the word is next to it. |
+| Section | A 600 title, its actions at the right, then a card. |
+| Card | Rows separated by rules, not cards in cards. |
+| Fact | Name at the left in muted text, value, then copy or show. |
+| Field | Label above, help below. What is wrong with a form is above it, in a box with the `bad` wash. |
+| Banner | Full width under the strip: glyph, what, detail, actions. One at a time. |
+| Toast | Bottom right, only for the end of work the person is not looking at. A failure stays until dismissed. |
+| Question | Title is the question, text is what follows from it, the button is the verb ("Stop VM", not "OK"). |
+| Menu | At most three groups; the destructive item is last, alone and in `bad`. |
+
+## States
+
+Every page has these, and the port must keep them:
+
+| State | What is shown | Picture |
+| --- | --- | --- |
+| Loading | Placeholder rows in the sidebar and "Reading your VMs…"; This computer already works | [loading](screens/light-1040x700/loading.png) |
+| Empty | What goes here and its primary button | [empty](screens/light-1040x700/empty.png) |
+| Not set up | Three steps, the first open one has the button | [setup](screens/light-1040x700/setup.png) |
+| Login ran out | Banner over the whole page with Log in; everything else stays usable | [login-notice](screens/light-1040x700/login-notice.png) |
+| Working | Half circle and "Starting…", banner with the last line of the log, Show log and Cancel; "1 running" at Activity | [vm-busy](screens/dark-1040x700/vm-busy.png) |
+| Failed | "Start failed" in the sidebar, banner with the reason, Show log and Try again; "Failed" at Activity | [vm-failed](screens/dark-1040x700/vm-failed.png) |
+| Disabled | Flat grey, no edge or shadow. An action that cannot work now stays in place, disabled, if its place teaches something, such as Start while starting; otherwise it is left out, such as Open terminal on a stopped VM | [vm-busy](screens/light-1040x700/vm-busy.png) |
+| Keyboard focus | A ring of 2 px in the ring colour. Not shown for the mouse | [keyboard-focus](screens/light-1040x700/keyboard-focus.png) |
+| Terminal ended | Its text stays, with a banner and "Open it again" | [terminal-ended](screens/light-1040x700/terminal-ended.png) |
+
+![A start that failed, dark](screens/dark-1040x700/vm-failed.png)
+
+## Screens
+
+All pictures are in [screens](screens/), in `<theme>-<width>x<height>`, for light and
+dark at 800x560, 1040x700 and 1600x1000, with the same file names (`terminal-split` is
+missing at 800x560, where there is no split).
+
+### Machine: header and overview (vmup-3np.e3vm, tunnels vmup-3np.g5op)
+
+`machine.go`, `sidebar.go`. [vm-overview](screens/light-1040x700/vm-overview.png),
+[vm-stopped](screens/light-1040x700/vm-stopped.png), [menu](screens/light-1040x700/menu.png)
+
+- Header: glyph, name, status word, then Start (primary) or Stop… (outline), then ⋯ with
+  Edit…, Attach disk…, Open in another terminal, Open shell through a tunnel, Destroy….
+- Tunnels come first because they are why most VMs run. An open one has Open in browser;
+  with none open the section has one primary button, Open tunnels. The second line guesses
+  the program from the port ("Usually RStudio").
+- Signing in: user name, password (hidden until asked) and the SSH command, each with copy.
+- Closed tunnels, facts and disks are quiet; changing them is a text button.
+
+### New and edit VM (vmup-3np.e3vm)
+
+`form.go`. [vm-new](screens/light-1040x700/vm-new.png),
+[vm-edit](screens/light-1040x700/vm-edit.png), [vm-review](screens/light-1040x700/vm-review.png)
+
+- A page, not a dialog: it is long and people look things up while filling it in.
+- Cancel and Review… are in the header, always in sight. Review shows what will be made
+  and the price by the hour; only its button creates.
+- When editing, what cannot change is a list of facts and not disabled fields.
+- What is wrong is said at the top once Review… was pressed; core checks the values.
+
+### Data disks (vmup-3np.f4dk)
+
+`disks.go`. [disks](screens/light-1040x700/disks.png),
+[disk-new](screens/light-1040x700/disk-new.png),
+[disk-attach](screens/light-1040x700/disk-attach.png),
+[disk-larger](screens/light-1040x700/disk-larger.png),
+[disk-detach](screens/light-1040x700/disk-detach.png)
+
+- One row per disk: name, size, type and zone, and where it is attached. The likely next
+  step, Attach… or Detach…, is a button; Make larger…
+  and Delete… are in ⋯. An attached disk cannot be deleted.
+- Dialogs, since they are short. In a small window their fields scroll and the buttons stay.
+
+### Terminals and files (vmup-3np.h6tm)
+
+`terminal.go`, `files.go`. [terminal](screens/light-1040x700/terminal.png),
+[terminal-split](screens/light-1040x700/terminal-split.png),
+[terminal-focus](screens/dark-1600x1000/terminal-focus.png),
+[vm-files](screens/light-1040x700/vm-files.png),
+[vm-files-copying](screens/light-1040x700/vm-files-copying.png)
+
+![Two terminals side by side, dark](screens/dark-1040x700/terminal-split.png)
+
+- Terminals are tabs right of the pages, after a rule. + opens another. From two on they
+  can be side by side; a 2 px line on top marks the one that has the keyboard.
+- "Only the terminal" (⇧⌘F) hides the sidebar and the header. The tabs stay.
+- A terminal takes the keyboard as soon as it is shown, and after split or full height.
+- Closing one that is still connected asks. One that ended is closed at once.
+- Files: upload or download, a path at each end, drop anywhere on the page. Running and
+  recent copies are below with their own progress, so there is no banner on this tab.
+
+### Activity (vmup-3np.g5op)
+
+`activity.go`. [activity](screens/light-1040x700/activity.png),
+[vm-activity](screens/light-1040x700/vm-activity.png)
+
+- Newest first, with the time and how it ended. The log is monospaced and can be
+  copied. Try again is next to a failure.
+- The VM's tab is the same component with only its operations.
+- The words are the same everywhere: "Start training", "Done in 2s.", "failed".
+
+### Setup, login and settings (vmup-3np.i7st)
+
+`settings.go`. [setup](screens/light-1040x700/setup.png),
+[settings](screens/light-1040x700/settings.png)
+
+- Setup takes the whole window until it is done, with a way past it.
+- Choices in Settings apply at once. Typed values have a Save button that is enabled only
+  when there is something to save.
+
+### Command palette (all)
+
+`palette.go`. [palette](screens/light-1040x700/palette.png),
+[palette-search](screens/light-1040x700/palette-search.png)
+
+What can be done with the VM shown comes first, then places, then the rest. Each new
+action of the app must be added to `actions`, which also gives it its shortcut's hint.
+
+### Tray (vmup-3np.j8tr), accessibility (vmup-3np.k9ay), packaging (vmup-3np.l0pk)
+
+- The tray uses the words, order and "…" of this page, and glyphs that differ in shape.
+- Each icon button and status glyph already has an accessible name, and the order of Tab is
+  that of reading: sidebar, header, strip, page. Not yet tried with a screen reader.
+- The title bar options for macOS are in `main.go`. Windows and Linux keep the system's
+  title bar; the free space at the top of the sidebar should then go.
+
+## Keyboard
+
+| | macOS | elsewhere |
+| --- | --- | --- |
+| Search or run a command | ⌘K | Ctrl+Shift+K |
+| New VM | ⌘N | Ctrl+Shift+N |
+| New terminal | ⌘T | Ctrl+Shift+T |
+| Close the terminal, or else the window | ⌘W | Ctrl+Shift+W |
+| Previous or next tab | ⇧⌘[ ⇧⌘] | Ctrl+Shift+Alt+[ ] |
+| Go to a VM | ⌘1 to ⌘9 | Ctrl+Shift+1 to 9 |
+| Only the terminal | ⇧⌘F | Ctrl+Shift+Alt+F |
+| Refresh | ⌘R | Ctrl+Shift+R |
+| Settings | ⌘, | Ctrl+Shift+, |
+| Keyboard shortcuts | ⌘/ | Ctrl+Shift+/ |
+
+Outside macOS plain Ctrl belongs to the shell. Shortcuts work while a terminal has the
+keyboard, and not while a dialog is open. macOS needs the app's own menu bar (`menu.go`):
+the standard one closes the window with ⌘W, with all terminals in it.
+
+## Toolkit notes
+
+What was learned about FluidUI (Wails v3.2.0) and is not obvious:
+
+- `UI.Post` does not draw. Follow it with `Invalidate`, and return true from `Update` after
+  scrolling.
+- Only the renderer can measure text. Names are measured in the first paint, kept, and the
+  strip and page are then rebuilt once.
+- Rebuild only what changed (`region`): a click is lost if its widget is replaced between
+  press and release.
+- Children of a scroll area shrink to fit unless they are `NoShrink`.
+- Options of a select need unique, nonempty values, or the whole page stays empty.
+- An alert dialog holds only buttons. With a field in it, use a dialog.
+- A terminal draws its focus ring outside its bounds. The boxes in `terminal.go` clip it,
+  and the 2 px line replaces it.
+- `UI.Focus` gives the keyboard; `FocusWidget` also shows the ring.
+- The list of a command palette is at most 300 high.
+- The selection in a field can be set only after the frame that gave it its text.
+
+## Not done yet
+
+- The theme chosen in Settings is not remembered; core has no setting for it (vmup-3np.i7st).
+- The log of something running does not scroll to its end by itself (vmup-3np.g5op).
+- An error of a form is not shown at the field it is about, because core reports only a
+  sentence (vmup-3np.e3vm).
+- The app was looked at on macOS only. It compiles for Linux and Windows (vmup-3np.l0pk).
+- The sidebar has a fixed width and cannot be hidden except with Only the terminal.
+
+## Taking the pictures
+
+This repository is public. Take pictures only on the pretend Google Cloud, whose VMs are
+invented, and look at each before committing it:
+
+    cd cmd/vmup-fluid
+    TMPDIR=/tmp/vmup-demo VMUP_SIZE=800x560 wails3 task fake THEME=dark OFFSCREEN=1 FAKE=many
+
+Then drive the window over MCP. `FAKE` is `1` if left out, or `slow` (loading), `empty`,
+`many` or `setup`. In terminals run only commands that show nothing of the computer, such
+as `cal`; `ls -l` shows the user's name.
+
+## Round log
+
+Each round: build, take pictures of the screens by driving the real window, compare them
+with the checklist (hierarchy, spacing, disabled states, status not by colour only, empty,
+loading and error states, long names, focus, resizing, room for the terminal), change.
+Rounds 1 and 2 were judged in light at 1040x700, round 3 added dark, 800x560 and
+1600x1000, round 4 and the last pass all six combinations.
+
+### Round 1: a structure
+
+Before was the spike. A disabled Start looked like a paler active one, statuses were raw
+("RUNNING"), the selected row had a black dot, there was nowhere for disks, files or
+activity, and the terminal shared the page with the details.
+
+Changed: the sidebar with machines and places, a page per machine with tabs, terminals as
+tabs, the palette, forms, disks, activity, settings and setup; the warm palette with the
+logo's purple; status as shape, colour and word.
+
+| Before | After |
+| --- | --- |
+| ![](rounds/1-before.png) | ![](rounds/1-after.png) |
+
+### Round 2: what the first pictures showed
+
+- Cards were squeezed and cut off their last row; they no longer shrink.
+- Tabs were cut ("Termi…") with room to spare; they are now as wide as their measured name.
+- The terminal had a grey margin and a thick ring; now it reaches the edges.
+- Settings was empty, setup off centre, and placeholders invisible in light.
+- After pressing split, Enter in the terminal pressed split again; now the terminal gets the
+  keyboard back.
+- Shorter words: "Usually RStudio", "Open in browser", "Done in 2s."
+
+| Before | After |
+| --- | --- |
+| ![](rounds/2-before.png) | ![](rounds/2-after.png) |
+| ![](rounds/2-terminal-before.png) | ![](rounds/2-terminal-after.png) |
+
+### Round 3: dark, small and large
+
+- A copy was reported twice on Files, by the banner and by its row; the banner is gone there.
+- Outline buttons nearly vanished in dark; they got the edge of the inputs.
+- A failure was only on the VM's page; now it is in the sidebar too.
+- Buttons beside fields were a few pixels off, and text buttons did not line up with cards.
+- In a small window errors ran out of the banner, and the selected VM could be out of sight.
+
+| Before | After |
+| --- | --- |
+| ![](rounds/3-before.png) | ![](rounds/3-after.png) |
+
+### Round 4: use the room
+
+- A large window left a third of itself empty beside two columns; from 1360 there are three.
+- With two terminals it was hard to see which has the keyboard; a line on top shows it.
+- A terminal that ended looked alive; it now says so and can be opened again.
+- This computer had two buttons for a new terminal; now one.
+
+| Before | After |
+| --- | --- |
+| ![](rounds/4-before.png) | ![](rounds/4-after.png) |
+
+### Last pass: all six combinations and the real window
+
+- The contrast test found red on the dark selected row at 4.25; the accent is darker now.
+- Destroying a VM asked for its name in a kind of dialog that cannot hold a field, so
+  nothing appeared; it is another kind now.
+- ⌘W closed the window and all terminals through macOS's standard menu; the app now has
+  its own.
+- The selected VM in a long list was scrolled to but not drawn there until the next change.

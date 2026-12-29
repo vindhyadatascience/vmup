@@ -50,7 +50,9 @@ can only be moved within the temporary home directory.
 
 The FluidUI spike has it too: `wails3 task fake` in `cmd/vmup-fluid` opens its
 window on the pretend cloud. Take screenshots that others will see on the pretend
-cloud, never with your real VMs.
+cloud, never with your real VMs. `FAKE=slow` keeps it reading the VMs for a while,
+`FAKE=empty` has none, `FAKE=many` has more, one with a long name, and `FAKE=setup`
+is not logged in. `VMUP_SIZE=800x560` in the environment sets the window's size.
 
 ### Driving it
 

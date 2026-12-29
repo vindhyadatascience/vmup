@@ -7,6 +7,8 @@ import (
 	"log"
 	"math"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
@@ -18,6 +20,10 @@ import (
 // fontSize is the terminals' font size in logical pixels.
 const fontSize = 13
 
+// ringInset is how far a terminal reaches out of its box, which cuts it off: the
+// toolkit's ring around the focus has round corners that would show inside.
+const ringInset = 3
+
 // termView connects a FluidUI terminal to one of the PTY manager's terminals.
 // It lives on the UI goroutine.
 type termView struct {
@@ -28,55 +34,137 @@ type termView struct {
 	quiet  bool  // replaying output whose queries were answered before
 	cols   int
 	rows   int
+	dark   *bool // the theme it has
 }
 
-// syncTerminals adds a view for each terminal that is new in st and removes
-// those of terminals that are gone. It runs on the UI goroutine.
-func (s *screen) syncTerminals(st desktop.State) {
+func (v *termView) box() string { return fmt.Sprintf("term-%d-box", v.id) }
+
+// syncTerminals adds a view for each terminal that is new in the state and
+// removes those of terminals that are gone. It runs on the UI goroutine.
+func (s *screen) syncTerminals() {
 	ids := map[int]bool{}
-	for _, t := range st.Terminals {
+	for _, t := range s.state.Terminals {
 		ids[t.ID] = true
 		if s.terms[t.ID] == nil {
 			if err := s.addTerminal(t.ID); err != nil {
 				log.Printf("terminal %d: %v", t.ID, err)
-				continue
 			}
-			s.active.Set(fmt.Sprint(t.ID)) // a new one is shown at once
 		}
 	}
 	for id, v := range s.terms {
 		if !ids[id] {
-			_ = s.ui.RemoveTree(v.term.Root().ID)
+			_ = s.ui.RemoveTree(v.box())
 			delete(s.terms, id)
 		}
 	}
-	// Show the chosen one, or the last if it is gone.
-	active := s.activeID()
-	if !ids[active] {
-		active = 0
-		if n := len(st.Terminals); n > 0 {
-			active = st.Terminals[n-1].ID
-		}
-		s.active.Set(fmt.Sprint(active))
-	}
-	s.showTerminal(active)
 }
 
-func (s *screen) showTerminal(id int) {
-	for tid, v := range s.terms {
-		v.term.Root().Hidden = tid != id
-	}
+// openTerminal opens a terminal on a VM, or on this computer, and goes there.
+func (s *screen) openTerminal(vm string) {
+	s.do("Could not open the terminal", func() error {
+		open := s.svc.OpenShell
+		if vm != "" {
+			open = func() (int, error) { return s.svc.OpenVMTerminal(vm) }
+		}
+		id, err := open()
+		if err == nil {
+			s.showNew(vm, id)
+		}
+		return err
+	})
+}
+
+// reopenTerminal starts an ended terminal's program again.
+func (s *screen) reopenTerminal(vm string, id int) {
+	s.do("Could not open the terminal", func() error {
+		id, err := s.svc.ReopenTerminal(id)
+		if err == nil {
+			s.showNew(vm, id)
+		}
+		return err
+	})
+}
+
+// showNew goes to a new terminal, which the state may not have yet.
+func (s *screen) showNew(vm string, id int) {
+	st := s.svc.State()
+	s.post(func() {
+		if st.Seq >= s.state.Seq {
+			s.state = st
+		}
+		s.syncTerminals()
+		s.go_(place{pageMachine, vm, strconv.Itoa(id)})
+	})
+}
+
+func (s *screen) focusTerminal(id int) {
 	if v := s.terms[id]; v != nil {
-		s.ui.FocusWidget(v.term.Root().ID)
+		_ = s.ui.Focus(v.term.Root().ID) // without the ring of FocusWidget
+	}
+}
+
+// shown are the terminals to show: the chosen one, and with s.split the one
+// after it, or before it if it is the last.
+func (s *screen) shown() []int {
+	id := s.at.term()
+	if id == 0 {
+		return nil
+	}
+	if !s.split || s.compact() {
+		return []int{id}
+	}
+	all := s.sessions(s.at.vm)
+	i := slices.IndexFunc(all, func(t desktop.Terminal) bool { return t.ID == id })
+	switch {
+	case i < 0 || len(all) < 2:
+		return []int{id}
+	case i+1 < len(all):
+		return []int{id, all[i+1].ID}
+	}
+	return []int{all[i-1].ID, id}
+}
+
+// layoutTerminals shows those and hides the others, each with its theme.
+func (s *screen) layoutTerminals() {
+	shown := s.shown()
+	theme := s.palette().terminal()
+	for id, v := range s.terms {
+		v.term.Root().Hidden = !slices.Contains(shown, id)
+		if box, ok := s.ui.Lookup(v.box()); ok {
+			box.Hidden = v.term.Root().Hidden
+			if line, ok := s.ui.Lookup(v.box() + "-focus"); ok {
+				line.Hidden = len(shown) < 2
+			}
+			box.Surface = &fluidui.SurfaceStyle{Fill: fluidui.Solid(theme.Background)}
+		}
+		if v.dark == nil || *v.dark != s.palette().dark {
+			dark := s.palette().dark
+			v.dark = &dark
+			_ = v.term.SetTheme(&theme)
+		}
 	}
 }
 
 func (s *screen) addTerminal(id int) error {
 	v := &termView{id: id, svc: s.svc}
+	// The box cuts off the ring that the toolkit draws around a terminal with the
+	// focus, which has a cursor to show that. Side by side a line on top does.
+	box := v.box()
+	if err := s.ui.AddChildTree("terms", fluidui.FlexColumn(
+		fluidui.NewCustom(func(r *fluidui.Renderer, b fluidui.Rect) {
+			if len(s.shown()) > 1 && s.ui.Focused() == fmt.Sprintf("term-%d", id) {
+				r.Fill(b, 0, r.Theme.Ring)
+			}
+		}).ID(box+"-focus").Height(px(2)).Fluid().NoShrink(),
+		fluidui.FlexRow().ID(box+"-clip").Grow(1).Basis(px(0)).Fluid().MinHeight(px(0)).Margin(space1, 0, 0, space2).ClipContent(),
+	).ID(box).Grow(1).Basis(px(0)).MinWidth(px(0)).MinHeight(px(0))); err != nil {
+		return err
+	}
 	term, err := s.ui.AddTerminal(fluidui.TerminalOptions{
-		ID:         fmt.Sprintf("term-%d", id),
-		Parent:     "terms",
-		Flex:       &fluidui.FlexStyle{Grow: 1, MinWidth: fluidui.Px(0), MinHeight: fluidui.Px(0)},
+		ID:     fmt.Sprintf("term-%d", id),
+		Parent: box + "-clip",
+		Flex: &fluidui.FlexStyle{Grow: 1, MinWidth: fluidui.Px(0), MinHeight: fluidui.Px(0),
+			Margin: fluidui.Edges{Top: -ringInset, Right: -ringInset, Bottom: -ringInset, Left: -ringInset}},
 		Scrollback: 5000,
 		FontSize:   fontSize,
 		OnInput:    func(text string) { _ = s.svc.TypeInTerminal(id, text) },
@@ -98,7 +186,7 @@ func (s *screen) addTerminal(id int) error {
 	// The terminal's own handler sends Enter, the arrows, Ctrl-C and so on.
 	send := term.Root().OnKey
 	term.Root().OnKey = func(key fluidui.Key, mods fluidui.Modifiers) bool {
-		return s.clipboardKey(v, key, mods) || send != nil && send(key, mods)
+		return s.clipboardKey(v, key, mods) || s.shortcut(key, mods) || send != nil && send(key, mods)
 	}
 	s.terms[id] = v
 	return v.attach()
@@ -148,9 +236,6 @@ func (v *termView) output(out pty.Output) {
 // on the UI goroutine before each frame and reports whether it changed
 // anything.
 func (s *screen) fit() bool {
-	if want := s.activeID(); s.terms[want] != nil && s.terms[want].term.Root().Hidden {
-		s.showTerminal(want) // the user chose another tab
-	}
 	changed := false
 	cellW, lineH := fluidui.TerminalCellWidth(fontSize), math.Ceil(fontSize*1.55)
 	for _, v := range s.terms {
