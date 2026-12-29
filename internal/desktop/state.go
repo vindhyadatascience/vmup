@@ -60,6 +60,7 @@ type VM struct {
 	Ports       []Port  `json:"ports"`
 
 	configured []config.PortPair
+	portNames  map[string]string
 }
 
 // Disk is an attached data disk.
@@ -73,8 +74,9 @@ type Disk struct {
 type Port struct {
 	Local  string `json:"local"`
 	Remote string `json:"remote"`
-	Up     bool   `json:"up"`            // there is a live tunnel
-	URL    string `json:"url,omitempty"` // where a browser finds the service, if up
+	Label  string `json:"label,omitempty"` // what the user calls it
+	Up     bool   `json:"up"`              // there is a live tunnel
+	URL    string `json:"url,omitempty"`   // where a browser finds the service, if up
 }
 
 // DataDisk is a data disk vmup manages, attached or not.
@@ -123,6 +125,7 @@ func newVM(vm core.VM) VM {
 		Username:    cfg.Username,
 		Disks:       []Disk{},
 		configured:  cfg.PortMappings(),
+		portNames:   cfg.PortNames(),
 	}
 	if vm.StatusErr != nil {
 		out.StatusError = vm.StatusErr.Error()
@@ -130,7 +133,7 @@ func newVM(vm core.VM) VM {
 	for _, d := range vm.Disks {
 		out.Disks = append(out.Disks, Disk{Name: d.Config.Name, SizeGB: d.SizeGB, ReadOnly: d.Mode == "ro"})
 	}
-	out.Ports = mergePorts(out.configured, vm.Tunnels)
+	out.Ports = mergePorts(out.configured, out.portNames, vm.Tunnels)
 	return out
 }
 
@@ -147,18 +150,19 @@ func stateOf(status string) VMState {
 }
 
 // mergePorts lists the configured mappings, then other live tunnels.
-func mergePorts(configured []config.PortPair, live []core.Tunnel) []Port {
+func mergePorts(configured []config.PortPair, names map[string]string, live []core.Tunnel) []Port {
 	ports := make([]Port, 0, len(configured))
 	index := make(map[config.PortPair]int)
 	for _, pp := range configured {
 		if _, dup := index[pp]; !dup {
 			index[pp] = len(ports)
-			ports = append(ports, Port{Local: pp.Local, Remote: pp.Remote})
+			ports = append(ports, Port{Local: pp.Local, Remote: pp.Remote, Label: names[pp.Local]})
 		}
 	}
 	for _, t := range live {
 		p := Port{Local: t.Local, Remote: t.Remote, Up: true, URL: t.URL()}
 		if i, ok := index[config.PortPair{Local: t.Local, Remote: t.Remote}]; ok {
+			p.Label = ports[i].Label
 			ports[i] = p
 		} else {
 			ports = append(ports, p)

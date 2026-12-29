@@ -279,6 +279,7 @@ func planVM(cfg config.Config) (VMPlan, error) {
 		// provider version it was created with, and older ones replace it.
 		{"boot disk size", old.BootDiskSize, cfg.BootDiskSize, true, true},
 		{"port mapping", old.PortMapping, cfg.PortMapping, false, false},
+		{"port labels", old.PortLabels, cfg.PortLabels, false, false},
 	} {
 		if f.required && strings.TrimSpace(f.to) == "" {
 			return VMPlan{}, &InvalidConfigError{Field: f.name, Reason: "it is empty"}
@@ -311,6 +312,26 @@ func CheckPortMapping(mapping string) error {
 		local, remote, _ := strings.Cut(strings.TrimSpace(pair), ":")
 		if !valid(local) || !valid(remote) {
 			return &InvalidConfigError{Field: "ports", Reason: fmt.Sprintf("%q is not LOCAL:REMOTE, for example 8787:8787", pair)}
+		}
+	}
+	return nil
+}
+
+// portLabel is what a port may be called. The label is in a list, and in a quoted
+// string that terraform reads.
+var portLabel = regexp.MustCompile(`^[^,:"\\$%\x00-\x1f]{1,40}$`)
+
+// CheckPortLabels returns *InvalidConfigError unless labels are as
+// config.Config.PortLabels has them.
+func CheckPortLabels(labels string) error {
+	if labels == "" {
+		return nil
+	}
+	for _, l := range strings.Split(labels, ",") {
+		port, label, _ := strings.Cut(l, ":")
+		if CheckPortMapping(port+":"+port) != nil || !portLabel.MatchString(label) {
+			return &InvalidConfigError{Field: "port labels",
+				Reason: fmt.Sprintf("%q is not a port and up to 40 characters without , : \" \\ $ or %%", l)}
 		}
 	}
 	return nil

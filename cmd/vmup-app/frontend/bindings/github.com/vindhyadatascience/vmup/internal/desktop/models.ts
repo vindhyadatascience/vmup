@@ -356,6 +356,11 @@ export interface Port {
     "remote": string;
 
     /**
+     * what the user calls it
+     */
+    "label"?: string;
+
+    /**
      * there is a live tunnel
      */
     "up": boolean;
@@ -555,6 +560,11 @@ export interface VMConfig {
      * "local:remote,..."
      */
     "ports": string;
+
+    /**
+     * "local:label,...", for those that have one
+     */
+    "portLabels": string;
 }
 
 /**

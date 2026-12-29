@@ -52,6 +52,11 @@ variable "port-mapping" {
 	default = "8787:8787"
 }
 
+variable "port-labels" {
+	description = "What the user calls the ports, as comma-separated local:label. Only vmup uses it."
+	default = ""
+}
+
 variable "tailscale-secret" {
 	default     = ""
 	description = "Secret Manager secret the VM joins a tailnet with, as projects/PROJECT/secrets/NAME; empty for no Tailscale."

@@ -56,8 +56,9 @@ type screen struct {
 	state     desktop.State
 	logs      map[int][]desktop.Line // by operation
 	infos     map[string]desktop.VMInfo
-	opsEnded  int          // when infos were read
-	dismissed map[int]bool // operations whose failure the user has seen
+	unread    map[string]string // why there is no info on a VM
+	opsEnded  int               // when infos were read
+	dismissed map[int]bool      // operations whose failure the user has seen
 
 	at      place
 	tabs    map[string]string // the tab last shown of each machine
@@ -93,7 +94,7 @@ type screen struct {
 
 func newScreen() *screen {
 	return &screen{
-		logs: map[int][]desktop.Line{}, infos: map[string]desktop.VMInfo{}, dismissed: map[int]bool{},
+		logs: map[int][]desktop.Line{}, infos: map[string]desktop.VMInfo{}, unread: map[string]string{}, dismissed: map[int]bool{},
 		at: place{page: pageWelcome}, tabs: map[string]string{}, op: map[string]int{}, files: map[string]*filesForm{},
 		regions: map[string]any{}, terms: map[int]*termView{}, width: 1040, height: 700, last: map[string]int{}, widths: map[string]float64{},
 	}
@@ -302,9 +303,15 @@ func (s *screen) loadInfo() {
 			s.infos[name] = desktop.VMInfo{} // being read
 		}
 		go func() {
-			if info, err := s.svc.VMInfo(name); err == nil {
-				s.post(func() { s.infos[name] = info; s.render() })
-			}
+			info, err := s.svc.VMInfo(name)
+			s.post(func() {
+				if delete(s.unread, name); err != nil {
+					s.unread[name] = sentence(err.Error())
+				} else {
+					s.infos[name] = info
+				}
+				s.render()
+			})
 		}()
 	}
 }

@@ -154,7 +154,7 @@ they are used on, including the selected row. Disabled text is exempt on purpose
 | Section | A 600 title, its actions at the right, then a card. |
 | Card | Rows separated by rules, not cards in cards. |
 | Fact | Name at the left in muted text, value, then copy or show. |
-| Field | Label above, help below. What is wrong with a form is above it, in a box with the `bad` wash. |
+| Field | Label above, help below. What is wrong with it takes the place of the help, in `bad`, until its value changes. What is wrong with a form as a whole is above it, in a box with the `bad` wash. |
 | Banner | Full width under the strip: glyph, what, detail, actions. One at a time. |
 | Toast | Bottom right, only for the end of work the person is not looking at. It says what has happened, as "Started training", then "It took 2s." A failure ("Start training failed") stays until dismissed. Never together with a banner that says the same. |
 | Question | Title is the question, text is what follows from it, the button is the verb ("Stop VM", not "OK"). |
@@ -211,16 +211,28 @@ off the screen does not have.
 
 ### New and edit VM (vmup-3np.e3vm)
 
-`form.go`. [vm-new](screens/light-1040x700/vm-new.png),
-[vm-edit](screens/light-1040x700/vm-edit.png), [vm-review](screens/light-1040x700/vm-review.png)
+`form.go`, `ports.go`. [vm-new](screens/light-1040x700/vm-new.png),
+[vm-new-ports](screens/light-1040x700/vm-new-ports.png),
+[vm-review](screens/light-1040x700/vm-review.png),
+[vm-edit](screens/light-1040x700/vm-edit.png),
+[vm-edit-review](screens/light-1040x700/vm-edit-review.png)
 
 - A page, not a dialog: it is long and people look things up while filling it in.
 - Cancel and Review… are in the header, always in sight. Review shows what will be made
   and the price by the hour; only its button creates.
 - When editing, what cannot change is a list of facts and not disabled fields.
-- Wide: name, place and machine at the left, access at the right; when editing, the facts
-  that cannot change are at the right.
-- What is wrong is said at the top once Review… was pressed; core checks the values.
+- Wide: name, place and machine at the left, ports and access at the right; when editing,
+  machine and ports at the left, access and the facts that cannot change at the right.
+- Region, zone, image and type are chosen from what the project offers, and typed if that
+  cannot be read. Only types that can run the image are listed, each with its size and price.
+  Review… is disabled while something is being read, and the title says so.
+- Ports are rows: local port, port on the VM (the same if left empty) and an optional label,
+  which the overview shows in place of its guess. RStudio and Jupyter are offered until there
+  is a row for them. A local port that another VM uses too is pointed out, not refused.
+- Pressing Review… says at the fields what is missing or wrong, and puts the keyboard at the
+  first. Core checks the rest, and `formProblems` maps its names to fields.
+- A change that may replace the VM, such as another boot disk size, says so in a box with the
+  `bad` wash, and its button is destructive.
 
 ### Data disks (vmup-3np.f4dk)
 
@@ -348,6 +360,8 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - The list of a command palette is at most 300 high, and what does not fit is cut without a
   sign of it.
 - A window off the screen has no frame. Check what is near macOS's buttons in a real window.
+- A select does not show the `Group` of its options. `titled` adds the titles as options of
+  the kind `MenuLabel`.
 - The selection in a field can be set only after the frame that gave it its text.
 
 ## Not done yet
@@ -355,8 +369,6 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - Between 900 and 1359 wide, forms are one column of 640 with room to the right.
 - The theme chosen in Settings is not remembered; core has no setting for it (vmup-3np.i7st).
 - The log of something running does not scroll to its end by itself (vmup-3np.g5op).
-- An error of a form is not shown at the field it is about, because core reports only a
-  sentence (vmup-3np.e3vm).
 - Only macOS was looked at closely. On Linux the first frame is checked by CI, drawn in
   software. For Windows the app is only compiled.
 - The sidebar has a fixed width and cannot be hidden except with Only the terminal.

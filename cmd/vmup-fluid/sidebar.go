@@ -148,6 +148,9 @@ func (s *screen) sidebarVM(vm desktop.VM) sidebarVM {
 	if o := s.failure(vm.Name); o != nil {
 		first, _, _ := strings.Cut(o.Title, " ")
 		out.detail, out.failed = first+" failed", true
+		if o.Status == desktop.OpPartial {
+			out.detail = first + " partly failed"
+		}
 		return out
 	}
 	up := 0

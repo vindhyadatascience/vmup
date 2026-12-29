@@ -538,3 +538,27 @@ func TestOpenSSH(t *testing.T) {
 		t.Errorf("%v, %+v", err, e.State().Settings)
 	}
 }
+
+func TestPortLabelsAreKept(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	want := VMConfig{Name: "labelled", Username: "u", Project: "proj", Image: "i", ImageProject: "p", Region: "r", Zone: "r-a", MachineType: "m",
+		BootDiskGB: "20", Ports: "8787:8787,9000:80", PortLabels: "9000:My app"}
+	cfg := must[config.Config](t)(want.config(true))
+	if err := config.WriteTFVars(filepath.Join(config.ProjectDir(cfg.VMName), "terraform.tfvars"), cfg); err != nil {
+		t.Fatal(err)
+	}
+	saved := must[config.Config](t)(core.LoadVM("labelled"))
+	if got := fromConfig(saved); got != want {
+		t.Errorf("saved %+v, want %+v", got, want)
+	}
+	ports := newVM(core.VM{Config: saved, Tunnels: []core.Tunnel{{Local: "9000", Remote: "80"}}}).Ports
+	if len(ports) != 2 || ports[0].Label != "" || ports[1].Label != "My app" || !ports[1].Up {
+		t.Errorf("ports %+v", ports)
+	}
+	want.PortLabels = "9000:a\"b"
+	if _, err := want.config(false); err == nil {
+		t.Error("a label with a quote was taken")
+	}
+}

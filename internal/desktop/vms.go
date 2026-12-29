@@ -26,14 +26,15 @@ type VMConfig struct {
 	Zone         string `json:"zone"`
 	MachineType  string `json:"machineType"`
 	BootDiskGB   string `json:"bootDiskGB"`
-	Ports        string `json:"ports"` // "local:remote,..."
+	Ports        string `json:"ports"`      // "local:remote,..."
+	PortLabels   string `json:"portLabels"` // "local:label,...", for those that have one
 }
 
 func fromConfig(cfg config.Config) VMConfig {
 	return VMConfig{
 		Name: cfg.VMName, Username: cfg.Username, UserDomain: cfg.UserDomain, Project: cfg.ProjectID,
 		Image: cfg.Image, ImageProject: cfg.ImageProject, Region: cfg.Region, Zone: cfg.Zone,
-		MachineType: cfg.MachineType, BootDiskGB: cfg.BootDiskSize, Ports: cfg.PortMapping,
+		MachineType: cfg.MachineType, BootDiskGB: cfg.BootDiskSize, Ports: cfg.PortMapping, PortLabels: cfg.PortLabels,
 	}
 }
 
@@ -57,11 +58,14 @@ func (v VMConfig) config(create bool) (config.Config, error) {
 	}
 	cfg.Username, cfg.UserDomain, cfg.MachineType = trim(v.Username), trim(v.UserDomain), trim(v.MachineType)
 	cfg.BootDiskSize = trim(v.BootDiskGB)
-	cfg.PortMapping = trim(v.Ports)
+	cfg.PortMapping, cfg.PortLabels = trim(v.Ports), trim(v.PortLabels)
 	if n, err := strconv.Atoi(cfg.BootDiskSize); err != nil || n < 10 {
 		return cfg, &core.InvalidConfigError{Field: "boot disk size", Reason: "use a whole number of GB, at least 10"}
 	}
-	return cfg, core.CheckPortMapping(cfg.PortMapping)
+	if err := core.CheckPortMapping(cfg.PortMapping); err != nil {
+		return cfg, err
+	}
+	return cfg, core.CheckPortLabels(cfg.PortLabels)
 }
 
 // NewVMConfig returns what to suggest for a new VM. The image is left to choose.
@@ -73,6 +77,7 @@ func (a *App) NewVMConfig(ctx context.Context) VMConfig {
 		MachineType: "e2-highmem-2",
 		BootDiskGB:  "20",
 		Ports:       "8787:8787",
+		PortLabels:  "8787:RStudio",
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() { v.Project = a.core.GCloud.Project(ctx) })

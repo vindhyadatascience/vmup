@@ -651,3 +651,15 @@ func TestNoTerminalImports(t *testing.T) {
 		t.Error("internal/core depends on a terminal UI library")
 	}
 }
+
+func TestCheckPortLabels(t *testing.T) {
+	for labels, ok := range map[string]bool{
+		"": true, "8787:RStudio": true, "8787:RStudio,9000:My app (beta)": true,
+		"8787": false, "8787:": false, "x:RStudio": false, "1:a:b": false, "1:a\"b": false, "1:${x}": false, "1:%{x}": false, "1:a\\": false, "1:a\nb": false,
+		"1:" + strings.Repeat("a", 41): false,
+	} {
+		if err := CheckPortLabels(labels); (err == nil) != ok {
+			t.Errorf("%q: %v", labels, err)
+		}
+	}
+}

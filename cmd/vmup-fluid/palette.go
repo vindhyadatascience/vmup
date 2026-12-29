@@ -67,7 +67,7 @@ func (s *screen) actions() []action {
 		if i < 9 {
 			shortcut = keys(strconv.Itoa(i + 1))
 		}
-		out = append(out, action{group: "Go to", name: vm.Name, words: "vm machine " + statusWord(vm), shortcut: shortcut, icon: lucide.Server,
+		out = append(out, action{group: "Go to", name: vm.Name, words: vmWords(vm), shortcut: shortcut, icon: lucide.Server,
 			do: func() { s.go_(place{page: pageMachine, vm: vm.Name}) }})
 	}
 	page := func(name, shortcut string, icon lucide.Icon, to string) {
@@ -90,6 +90,15 @@ func (s *screen) actions() []action {
 	})
 	any("Keyboard shortcuts", keys("/"), "help keys", lucide.Keyboard, false, s.showShortcuts)
 	return out
+}
+
+// vmWords are what a VM is found by apart from its name.
+func vmWords(vm desktop.VM) string {
+	words := []string{"vm", "machine", statusWord(vm), vm.MachineType, vm.Zone, vm.Project}
+	for _, d := range vm.Disks {
+		words = append(words, d.Name)
+	}
+	return strings.Join(words, " ")
 }
 
 func (s *screen) openPalette() {
