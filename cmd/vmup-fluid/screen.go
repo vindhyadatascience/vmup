@@ -74,6 +74,8 @@ type screen struct {
 	theming   *theming
 	toasts    *fluidui.Toaster
 	regions   map[string]any
+	rebuilt   bool   // a region was, since the last layout
+	pressed   bool   // the pointer is down on a control of a region
 	dialog    string // the ID of the open dialog
 	dialogs   int
 	width     float64 // of the window, as last laid out
@@ -385,7 +387,7 @@ func (s *screen) go_(to place) {
 func (s *screen) revealVM() bool {
 	at, err := s.ui.ScrollState("sidebar-scroll")
 	list, ok := s.ui.Lookup("sidebar-scroll")
-	if !s.scroll || err != nil || !ok || list.Bounds.H <= 0 {
+	if !s.scroll || s.pressed || err != nil || !ok || list.Bounds.H <= 0 {
 		return false
 	}
 	s.scroll = false
@@ -436,9 +438,11 @@ func (s *screen) below() int {
 // term is the terminal in sight: that of the tab, or the one below the overview.
 func (s *screen) term() int { return cmp.Or(s.at.term(), s.below()) }
 
-// render brings every region up to date. It is cheap when nothing changed.
+// render brings every region up to date. It is cheap when nothing changed. While
+// a control is pressed it does nothing, and runs again after that: the click would
+// be lost if the control were replaced or moved away from under the pointer.
 func (s *screen) render() {
-	if s.ui == nil {
+	if s.ui == nil || s.pressed {
 		return
 	}
 	setup := s.needsSetup()
@@ -470,6 +474,14 @@ func (s *screen) render() {
 	}
 	s.renderQuestion()
 	s.layoutTerminals()
+	if v := s.ui.Viewport; s.rebuilt && v.W > 0 && v.H > 0 {
+		// What is new has no size until then, and a press before the next frame
+		// would miss it.
+		if err := s.ui.Layout(v); err != nil {
+			log.Print("layout: ", err)
+		}
+	}
+	s.rebuilt = false
 }
 
 func (s *screen) show(id string, yes bool) {

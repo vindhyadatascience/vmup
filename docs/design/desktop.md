@@ -333,8 +333,12 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
   scrolling.
 - Only the renderer can measure text. Names are measured in the first paint, kept, and the
   strip and page are then rebuilt once.
-- Rebuild only what changed (`region`): a click is lost if its widget is replaced between
-  press and release.
+- A click is lost if its widget is replaced, or moves, between press and release, and
+  nothing public says that the pointer is down. So `region` has its controls report
+  presses (`watchPresses`), and `render` waits for the release. A new kind of control has to
+  be added there. Rebuild only what changed all the same.
+- New widgets have no size until the next layout, and a press misses them. `render` ends
+  with a layout if it built any.
 - Children of a scroll area shrink to fit unless they are `NoShrink`.
 - Options of a select need unique, nonempty values, or the whole page stays empty.
 - An alert dialog holds only buttons. With a field in it, use a dialog.
@@ -348,7 +352,6 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 
 ## Not done yet
 
-- A click is lost if a new state arrives between press and release (vmup-3np.2mgy).
 - Between 900 and 1359 wide, forms are one column of 640 with room to the right.
 - The theme chosen in Settings is not remembered; core has no setting for it (vmup-3np.i7st).
 - The log of something running does not scroll to its end by itself (vmup-3np.g5op).
