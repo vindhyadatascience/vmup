@@ -7,6 +7,7 @@ import (
 	"log"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
@@ -70,14 +71,18 @@ type screen struct {
 	files   map[string]*filesForm
 	setting *settingsForm
 
-	theming *theming
-	toasts  *fluidui.Toaster
-	regions map[string]any
-	dialog  string // the ID of the open dialog
-	dialogs int
-	width   float64 // of the window, as last laid out
-	terms   map[int]*termView
-	widths  map[string]float64 // of the names of tabs, once painted
+	theming   *theming
+	toasts    *fluidui.Toaster
+	regions   map[string]any
+	dialog    string // the ID of the open dialog
+	dialogs   int
+	width     float64 // of the window, as last laid out
+	height    float64
+	last      map[string]int // the terminal last shown of each machine
+	stood     int            // where the VM shown was in the sidebar
+	offscreen bool           // the window has no frame, for pictures
+	terms     map[int]*termView
+	widths    map[string]float64 // of the names of tabs, once painted
 
 	mu   sync.Mutex // guards view for other goroutines
 	view *window.View
@@ -88,7 +93,7 @@ func newScreen() *screen {
 	return &screen{
 		logs: map[int][]desktop.Line{}, infos: map[string]desktop.VMInfo{}, dismissed: map[int]bool{},
 		at: place{page: pageWelcome}, tabs: map[string]string{}, op: map[string]int{}, files: map[string]*filesForm{},
-		regions: map[string]any{}, terms: map[int]*termView{}, width: 1040, widths: map[string]float64{},
+		regions: map[string]any{}, terms: map[int]*termView{}, width: 1040, height: 700, last: map[string]int{}, widths: map[string]float64{},
 	}
 }
 
@@ -210,15 +215,47 @@ func (s *screen) announce(old desktop.State) {
 		if i < 0 || old.Ops[i].Status != desktop.OpRunning || o.Status == desktop.OpRunning || o.Status == desktop.OpCancelled {
 			continue
 		}
+		if o.Login != "" && (s.noticed() || s.needsSetup() && o.Status == desktop.OpDone) {
+			continue // the banner, or the list of steps, says it
+		}
 		here := s.at.page == pageActivity || o.VM != "" && s.at.page == pageMachine && s.at.vm == o.VM
 		switch {
 		case here:
+		case o.Status == desktop.OpDone && o.Login != "":
+			s.toast(finished(o.Title), "", fluidui.Default)
 		case o.Status == desktop.OpDone:
-			s.toast(o.Title, "Done in "+took(o)+".", fluidui.Default)
+			s.toast(finished(o.Title), "It took "+took(o)+".", fluidui.Default)
 		default:
-			s.toast(o.Title, sentence(o.Message), fluidui.Destructive)
+			s.toast(unfinished(o), sentence(o.Message), fluidui.Destructive)
 		}
 	}
+}
+
+// done is the first word of an operation's title once it is finished.
+var done = map[string]string{
+	"Start": "Started", "Stop": "Stopped", "Create": "Created", "Update": "Updated", "Destroy": "Destroyed", "Attach": "Attached",
+	"Detach": "Detached", "Open": "Opened", "Close": "Closed", "Copy": "Copied", "Import": "Imported", "Grow": "Grew",
+	"Delete": "Deleted", "Log": "Logged", "Switch": "Switched", "Move": "Moved",
+}
+
+// finished is an operation's title as what has happened.
+func finished(title string) string {
+	if title == "Set up application credentials" {
+		return "Terraform can use your account now"
+	}
+	first, rest, _ := strings.Cut(title, " ")
+	if past, ok := done[first]; ok {
+		return past + " " + rest
+	}
+	return title + ": done"
+}
+
+// unfinished is the title of an operation that failed, in part at least.
+func unfinished(o desktop.Op) string {
+	if o.Status == desktop.OpPartial {
+		return o.Title + ": not all of it worked"
+	}
+	return o.Title + " failed"
 }
 
 // settle leaves a page whose subject is gone and chooses a first VM.
@@ -227,11 +264,11 @@ func (s *screen) settle() {
 		s.at = place{page: pageWelcome}
 	}
 	if s.at.page == pageWelcome && len(s.state.VMs) > 0 {
-		first := s.state.VMs[0]
-		if i := slices.IndexFunc(s.state.VMs, func(vm desktop.VM) bool { return vm.State == desktop.VMRunning }); i >= 0 {
-			first = s.state.VMs[i]
-		}
-		s.at = place{pageMachine, first.Name, tabOverview}
+		s.at = place{pageMachine, s.machines()[0].Name, tabOverview} // a running one if there is any
+	}
+	// A VM that starts or stops changes its place in the sidebar.
+	if i := slices.IndexFunc(s.machines(), func(vm desktop.VM) bool { return vm.Name == s.at.vm }); i != s.stood {
+		s.stood, s.scroll = i, true
 	}
 	if id := s.at.term(); id != 0 && !slices.ContainsFunc(s.sessions(s.at.vm), func(t desktop.Terminal) bool { return t.ID == id }) {
 		s.at.tab = tabOverview
@@ -324,6 +361,9 @@ func (s *screen) go_(to place) {
 			to.tab = cmp.Or(s.tabs[to.vm], tabOverview)
 		}
 		s.tabs[to.vm] = to.tab
+		if id := to.term(); id != 0 {
+			s.last[to.vm] = id
+		}
 	}
 	if to.vm != s.at.vm {
 		s.reveal = false
@@ -349,11 +389,14 @@ func (s *screen) revealVM() bool {
 		return false
 	}
 	s.scroll = false
-	i := slices.IndexFunc(s.state.VMs, func(vm desktop.VM) bool { return vm.Name == s.at.vm })
-	if i < 0 {
+	var vms []sidebarVM
+	for _, vm := range s.machines() {
+		vms = append(vms, s.sidebarVM(vm))
+	}
+	top, ok := vmTop(vms, s.at.vm)
+	if !ok {
 		return false
 	}
-	top := float64(i) * (rowHeight + 2)
 	switch bottom := top + rowHeight + 4; {
 	case top < at.Offset.Y:
 		return s.ui.ScrollTo("sidebar-scroll", 0, top) == nil
@@ -364,6 +407,34 @@ func (s *screen) revealVM() bool {
 }
 
 func (s *screen) compact() bool { return s.width < compactBelow }
+
+func (s *screen) wide() bool { return s.width >= wideFrom }
+
+// roomBelow is whether a running VM's overview leaves enough of the window for a
+// terminal below its cards.
+func (s *screen) roomBelow() bool {
+	vm := s.vm(s.at.vm)
+	if vm == nil || s.at.page != pageMachine || s.at.tab != tabOverview || vm.State != desktop.VMRunning || !s.wide() {
+		return false
+	}
+	return s.height-headerHeight-stripHeight-bannerHeight-cardsHeight(*vm) >= terminalFrom
+}
+
+// below is the terminal shown below the overview: the last one used there. It is
+// 0 if there is none or no room.
+func (s *screen) below() int {
+	all := s.sessions(s.at.vm)
+	if len(all) == 0 || !s.roomBelow() {
+		return 0
+	}
+	if id := s.last[s.at.vm]; slices.ContainsFunc(all, func(t desktop.Terminal) bool { return t.ID == id }) {
+		return id
+	}
+	return all[len(all)-1].ID
+}
+
+// term is the terminal in sight: that of the tab, or the one below the overview.
+func (s *screen) term() int { return cmp.Or(s.at.term(), s.below()) }
 
 // render brings every region up to date. It is cheap when nothing changed.
 func (s *screen) render() {
@@ -377,8 +448,15 @@ func (s *screen) render() {
 	s.show("header", !setup && !s.zen)
 	s.show("strip", !setup && s.at.page == pageMachine)
 	s.show("banner", !setup && s.at.page == pageMachine && !s.zen)
+	below := !setup && s.below() != 0
 	s.show("page", !term)
-	s.show("terms", term)
+	s.show("terms", term || below)
+	if w, ok := s.ui.Lookup("page"); ok && w.Flex != nil { // it leaves the rest to a terminal below it
+		w.Flex.Grow, w.Flex.NoShrink = 1, below
+		if below {
+			w.Flex.Grow = 0
+		}
+	}
 
 	if setup {
 		s.renderSetup()
@@ -427,10 +505,11 @@ func (s *screen) renderPage() {
 // update runs before each frame and reports whether it changed anything.
 func (s *screen) update() bool {
 	changed := false
-	if w := s.ui.Viewport.W; w > 0 && w != s.width {
-		was := [2]bool{s.compact(), s.width >= wideFrom}
-		s.width = w
-		if was != [2]bool{s.compact(), w >= wideFrom} {
+	if v := s.ui.Viewport; v.W > 0 && v.H > 0 && (v.W != s.width || v.H != s.height) {
+		layout := func() [3]bool { return [3]bool{s.compact(), s.wide(), s.roomBelow()} }
+		was := layout()
+		s.width, s.height = v.W, v.H
+		if was != layout() {
 			s.render()
 			changed = true
 		}

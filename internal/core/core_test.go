@@ -137,6 +137,9 @@ func (t *fakeTunnels) StartTunnel(cfg config.Config, pp config.PortPair) error {
 	t.up[cfg.VMName][key] = 42
 	return nil
 }
+func (t *fakeTunnels) StopTunnel(vm string, pp config.PortPair) {
+	delete(t.up[vm], pp.Local+":"+pp.Remote)
+}
 func (t *fakeTunnels) StopAll(vm string) {
 	t.stopped = append(t.stopped, vm)
 	delete(t.up, vm)
@@ -432,6 +435,33 @@ func TestTunnels(t *testing.T) {
 		t.Errorf("still up: %+v", list)
 	}
 	wantAs[*NotFoundError](t, e.StopTunnels(bg, ".*"))
+}
+
+func TestOneTunnel(t *testing.T) {
+	e := setup(t)
+	addVM(t, testConfig("a"))
+	_, err := e.StartTunnel(bg, "a", "8888")
+	wantAs[*NotRunningError](t, err)
+	e.g.status["a"] = "RUNNING"
+	open := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, tun := range e.VMTunnels("a") {
+			got = append(got, tun.Local)
+		}
+		wantEqual(t, "tunnels", got, want)
+	}
+	_, err = e.StartTunnel(bg, "a", "8888")
+	noErr(t, err)
+	open("8888")
+	if _, err := e.StartTunnel(bg, "a", "1"); err == nil {
+		t.Error("opened a tunnel that is not configured")
+	}
+	_, err = e.StartTunnels(bg, "a")
+	noErr(t, err)
+	noErr(t, e.StopTunnel(bg, "a", "8888"))
+	open("8787")
+	wantAs[*NotFoundError](t, e.StopTunnel(bg, ".*", "8787"))
 }
 
 func TestStop(t *testing.T) {

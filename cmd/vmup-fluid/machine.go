@@ -300,6 +300,9 @@ func (s *screen) tab(id, name string, glyph lucide.Icon, on, closes bool, fn fun
 }
 
 func (s *screen) toggleZen() {
+	if id := s.below(); id != 0 {
+		s.go_(place{pageMachine, s.at.vm, strconv.Itoa(id)})
+	}
 	if s.at.term() == 0 {
 		return
 	}
@@ -314,6 +317,7 @@ type bannerInputs struct {
 	dark   bool
 	narrow bool
 	ended  int // the terminal shown, if its program has ended
+	below  bool
 }
 
 // renderBanner says what is being done to the VM, or that it did not work.
@@ -326,7 +330,8 @@ func (s *screen) renderBanner() {
 			in.op, in.detail = *o, sentence(o.Message)
 		}
 	}
-	if id := s.at.term(); id != 0 && in.op.ID == 0 {
+	in.below = s.below() != 0
+	if id := s.term(); id != 0 && in.op.ID == 0 {
 		for _, t := range s.sessions(s.at.vm) {
 			if t.ID == id && !t.Running {
 				in.ended = id
@@ -335,9 +340,12 @@ func (s *screen) renderBanner() {
 	}
 	s.region("banner", in, func() el {
 		if in.ended != 0 {
-			vm := s.at.vm
+			vm, which := s.at.vm, "This terminal has ended."
+			if in.below {
+				which = "The terminal below has ended."
+			}
 			return fluidui.FlexRow(
-				text("ended-text", "This terminal has ended.").Grow(1),
+				text("ended-text", which).Grow(1),
 				button("ended-again", "Open it again", lucide.RotateCcw, fluidui.Outline, func() { s.reopenTerminal(vm, in.ended) }),
 			).Align(fluidui.AlignCenter).Gap(space2).Padding(6, space6).Fluid().Background(fluidui.Paint{Theme: fluidui.ColorMuted})
 		}
@@ -391,15 +399,11 @@ func (s *screen) banner(in bannerInputs) el {
 		}))
 	}
 	actions = append(actions, iconButton("banner-dismiss", "Dismiss", lucide.X, func() { s.dismissed[o.ID] = true; s.render() }))
-	title := o.Title + " failed"
-	if o.Status == desktop.OpPartial {
-		title = o.Title + ": not all of it worked"
-	}
 	return fluidui.FlexColumn(
 		fluidui.FlexRow(append([]el{
 			icon("banner-icon", glyph, 16, ink),
 			fluidui.FlexColumn(
-				text("banner-title", title).Weight(600).Truncate(),
+				text("banner-title", unfinished(o)).Weight(600).Truncate(),
 				fluidui.Text(in.detail).ID("banner-detail").FontSize(textSmall).Truncate(),
 			).ID("banner-text").Grow(1).Basis(px(0)).MinWidth(px(0)),
 		}, actions...)...).ID("banner-row").Align(fluidui.AlignCenter).Gap(space2).Padding(6, space6).Fluid(),
@@ -414,18 +418,29 @@ type overviewInputs struct {
 	reveal  bool
 	columns int
 	dark    bool
+	room    bool // for a terminal below the cards
+	below   bool // there is one
+	recent  []desktop.Op
 }
 
 func (s *screen) renderOverview() {
 	in := overviewInputs{local: s.at.vm == "", reveal: s.reveal, dark: s.palette().dark, columns: 1}
 	switch {
-	case s.width >= wideFrom:
+	case s.wide():
 		in.columns = 3
 	case s.width >= 980:
 		in.columns = 2
 	}
 	if vm := s.vm(s.at.vm); vm != nil {
 		in.vm, in.info, in.busy = *vm, s.infos[vm.Name], s.changing(vm.Name) != nil
+		in.room, in.below = s.roomBelow(), s.below() != 0
+		if in.columns == 3 && vm.State != desktop.VMRunning {
+			for _, o := range s.state.Ops {
+				if o.VM == vm.Name && !s.asking(o) && len(in.recent) < 6 {
+					in.recent = append(in.recent, o)
+				}
+			}
+		}
 	}
 	s.region("page", in, func() el {
 		if in.local {
@@ -461,8 +476,68 @@ func (s *screen) overview(in overviewInputs) el {
 		width = widePage
 		columns = []el{column("overview-left", left[:1]), column("overview-middle", []el{left[1], right[0]}), column("overview-right", right[1:])}
 	}
-	return scrollRegion("page", width, append(alert,
-		fluidui.FlexRow(columns...).ID("overview-columns").Gap(space5).Align(fluidui.AlignStart).Fluid())...)
+	cards := append(alert, fluidui.FlexRow(columns...).ID("overview-columns").Gap(space5).Align(fluidui.AlignStart).Fluid())
+	switch {
+	case in.room:
+		return s.aboveTerminal(in, cards)
+	case in.columns == 3 && in.vm.State != desktop.VMRunning && !in.busy: // the banner has what goes on
+		cards = append(cards, s.recent(in))
+	}
+	return scrollRegion("page", width, cards...)
+}
+
+// aboveTerminal is the overview in a large window: the cards, and in the rest of
+// the window the terminal last used, or how to open one.
+func (s *screen) aboveTerminal(in overviewInputs, cards []el) el {
+	parts := []el{
+		fluidui.FlexColumn(whole(cards)...).ID("page-column").Gap(space5).Fluid().MaxWidth(px(widePage+2*space6)).NoShrink().
+			Padding(space5, space6, space6, space6),
+		rule("below-rule"),
+	}
+	if in.below {
+		return fluidui.FlexColumn(parts...).Fluid().NoShrink()
+	}
+	panel := fluidui.FlexColumn(
+		icon("below-icon", lucide.SquareTerminal, 28, fluidui.ColorMutedForeground),
+		text("below-text", "No terminal is open on "+in.vm.Name+".").Muted(),
+		button("below-open", "Open terminal", lucide.Plus, fluidui.Outline, func() { s.openBelow(in.vm.Name) }),
+	).ID("below").Gap(space3).Center().Fluid().Grow(1).Basis(px(0)).MinHeight(px(0)).Background(fluidui.Solid(s.palette().terminal().Background))
+	return fluidui.FlexColumn(append(parts, panel)...).Fill()
+}
+
+// cardsHeight is how high the cards of the overview are in three columns.
+func cardsHeight(vm desktop.VM) float64 {
+	const (
+		title  = 28 + 6.0
+		double = 53.0 // a row with two lines
+		single = 39.0
+	)
+	tunnels := title + double*float64(max(1, len(vm.Ports)))
+	middle := title + 3*single + space5 + title + double*float64(max(1, len(vm.Disks)))
+	return space5 + max(tunnels, middle, title+5*single) + space6
+}
+
+// recent is what was done to a VM lately, for a large window that has no terminal
+// to show because the VM does not run.
+func (s *screen) recent(in overviewInputs) el {
+	var rows []el
+	for _, o := range in.recent {
+		id := fmt.Sprint("recent-", o.ID)
+		glyph, ink := opGlyph(s.palette(), o)
+		rows = append(rows, row(id,
+			icon(id+"-icon", glyph, 16, ink),
+			fluidui.FlexColumn(
+				text(id+"-title", o.Title).Weight(500).Truncate(),
+				small(id+"-detail", opDetail(o)).Truncate(),
+			).ID(id+"-text").Grow(1).Basis(px(0)).MinWidth(px(0)),
+			s.link(id+"-log", "Show log", func() { s.op[in.vm.Name] = o.ID; s.go_(place{pageMachine, in.vm.Name, tabActivity}) }).
+				AccessibleName("Show the log of "+o.Title),
+		))
+	}
+	if len(rows) == 0 {
+		rows = append(rows, row("no-recent", text("no-recent-text", "Nothing has been done to this VM since vmup was opened.").Muted()))
+	}
+	return section("recent", "Recent activity", el{}, rows...)
 }
 
 // note is a line on a wash of its colour, above what it is about.
@@ -473,28 +548,36 @@ func (s *screen) note(id string, glyph lucide.Icon, ink, wash color.Color, t str
 	}, actions...)...).ID(id).Align(fluidui.AlignCenter).Gap(space3).Padding(space2, space3+2).Fluid().Background(fluidui.Solid(wash)).Radius(radiusCard)
 }
 
-func (s *screen) connections(in overviewInputs) el {
-	vm := in.vm
-	run := vm.State == desktop.VMRunning
-	var rows []el
-	up, down, primary := 0, 0, false
+func tunnelsUp(vm desktop.VM) int {
+	up := 0
 	for _, p := range vm.Ports {
 		if p.Up {
 			up++
-		} else {
-			down++
 		}
+	}
+	return up
+}
+
+// connections are the VM's tunnels. A tunnel is opened and closed in its row, or
+// all of them above. What is behind one is browsed, never "opened", so that the
+// word has one meaning here.
+func (s *screen) connections(in overviewInputs) el {
+	vm := in.vm
+	run, up, several := vm.State == desktop.VMRunning, tunnelsUp(vm), len(vm.Ports) > 1
+	var rows []el
+	primary := up == 0 && several // is above the rows
+	for _, p := range vm.Ports {
 		id := "port-" + p.Local + "-" + p.Remote
-		detail := sentence(services[p.Remote])
-		if p.Remote != p.Local || detail == "" {
-			detail = "Port " + p.Remote + " on the VM"
-			if name := services[p.Remote]; name != "" {
-				detail += ", " + name
-			}
-		}
-		glyph, ink := lucide.Unplug, color.Color(fluidui.ColorMutedForeground)
+		glyph, ink, state := lucide.Unplug, color.Color(fluidui.ColorMutedForeground), "Closed"
 		if p.Up {
-			glyph, ink = lucide.Plug, s.palette().ok
+			glyph, ink, state = lucide.Plug, s.palette().ok, "Open"
+		}
+		detail := state
+		if p.Remote != p.Local {
+			detail += " · port " + p.Remote + " on the VM"
+		}
+		if name := services[p.Remote]; name != "" {
+			detail += " · " + name
 		}
 		parts := []el{
 			icon(id+"-icon", glyph, 16, ink),
@@ -503,43 +586,51 @@ func (s *screen) connections(in overviewInputs) el {
 				small(id+"-detail", detail).Truncate(),
 			).ID(id + "-text").Grow(1).Basis(px(0)).MinWidth(px(0)),
 		}
-		switch {
-		case p.URL != "":
+		if p.URL != "" {
 			v := fluidui.Outline
 			if !primary {
 				v, primary = fluidui.Default, true
 			}
-			parts = append(parts, button(id+"-open", "Open in browser", 0, v, func() {
+			parts = append(parts, button(id+"-browse", "Browse", lucide.ExternalLink, v, func() {
 				s.do("Could not open the browser", func() error { return s.svc.OpenTunnel(vm.Name, p.Local) })
-			}).AccessibleName("Open localhost:"+p.Local+" in the browser"))
+			}).AccessibleName("Browse localhost:"+p.Local).WithTooltip("Show localhost:"+p.Local+" in the browser"))
+		}
+		open := func() {
+			s.start("Could not open the tunnel", func() (int, error) { return s.svc.StartTunnel(vm.Name, p.Local) })
+		}
+		switch {
 		case p.Up:
-			parts = append(parts, small(id+"-state", "Open"))
-		default:
-			parts = append(parts, small(id+"-state", "Closed"))
+			parts = append(parts, s.link(id+"-close", "Close", func() {
+				s.start("Could not close the tunnel", func() (int, error) { return s.svc.StopTunnel(vm.Name, p.Local) })
+			}).AccessibleName("Close the tunnel localhost:"+p.Local).Disabled(in.busy))
+		case run && !several:
+			parts = append(parts, button(id+"-open", "Open", lucide.Plug, fluidui.Default, open).
+				AccessibleName("Open the tunnel localhost:"+p.Local).Disabled(in.busy))
+		case run:
+			parts = append(parts, s.link(id+"-open", "Open", open).AccessibleName("Open the tunnel localhost:"+p.Local).Disabled(in.busy))
 		}
 		rows = append(rows, row(id, parts...))
 	}
 	if len(rows) == 0 {
 		rows = append(rows, row("no-ports", text("no-ports-text", "No ports are set up. Edit the VM to add some.").Muted()))
 	}
-	var trailing []el
-	if run && down > 0 {
-		open := func() {
-			s.start("Could not open the tunnels", func() (int, error) { return s.svc.StartTunnels(vm.Name) })
-		}
-		if up > 0 {
-			trailing = append(trailing, s.link("tunnels-open", "Open the rest", open).Disabled(in.busy))
-		} else {
-			trailing = append(trailing, button("tunnels-open", "Open tunnels", lucide.Plug, fluidui.Default, open).Height(px(28)).Margin(0, -(space3+2), 0, 0).Disabled(in.busy))
-		}
+	// One button for all: it opens them until all are open, and then closes them.
+	var all el
+	open := func() {
+		s.start("Could not open the tunnels", func() (int, error) { return s.svc.StartTunnels(vm.Name) })
 	}
-	if up > 0 {
-		trailing = append(trailing, s.link("tunnels-close", "Close all", func() {
+	switch {
+	case !several:
+	case up == len(vm.Ports):
+		all = s.link("tunnels-close", "Close all", func() {
 			s.start("Could not close the tunnels", func() (int, error) { return s.svc.StopTunnels(vm.Name) })
-		}).Disabled(in.busy))
+		}).Disabled(in.busy)
+	case run && up > 0:
+		all = s.link("tunnels-open", "Open all", open).Disabled(in.busy)
+	case run:
+		all = button("tunnels-open", "Open all", lucide.Plug, fluidui.Default, open).Height(px(28)).Margin(0, -(space3 + 2), 0, 0).Disabled(in.busy)
 	}
-	card := section("connections", "Tunnels", fluidui.FlexRow(trailing...).ID("tunnels-actions").Gap(space4), rows...)
-	return card
+	return section("connections", "Tunnels", all, rows...)
 }
 
 func (s *screen) signIn(in overviewInputs) el {

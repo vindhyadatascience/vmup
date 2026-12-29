@@ -25,7 +25,7 @@ type disksInputs struct {
 }
 
 func (s *screen) renderDisks() {
-	in := disksInputs{loaded: s.state.Loaded, disks: s.state.Disks, busy: map[string]string{}, dark: s.palette().dark, compact: s.compact(), wide: s.width >= wideFrom}
+	in := disksInputs{loaded: s.state.Loaded, disks: s.state.Disks, busy: map[string]string{}, dark: s.palette().dark, compact: s.compact(), wide: s.wide()}
 	for _, o := range s.state.Ops {
 		if o.Status == desktop.OpRunning && o.Disk != "" {
 			in.busy[o.Disk] = o.Title

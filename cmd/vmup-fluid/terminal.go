@@ -74,12 +74,27 @@ func (s *screen) openTerminal(vm string) {
 	})
 }
 
+// openBelow opens a terminal below a VM's overview and stays there.
+func (s *screen) openBelow(vm string) {
+	s.do("Could not open the terminal", func() error {
+		id, err := s.svc.OpenVMTerminal(vm)
+		if err == nil {
+			s.showBelow(vm, id)
+		}
+		return err
+	})
+}
+
 // reopenTerminal starts an ended terminal's program again.
 func (s *screen) reopenTerminal(vm string, id int) {
+	show := s.showNew
+	if s.at.term() == 0 {
+		show = s.showBelow
+	}
 	s.do("Could not open the terminal", func() error {
 		id, err := s.svc.ReopenTerminal(id)
 		if err == nil {
-			s.showNew(vm, id)
+			show(vm, id)
 		}
 		return err
 	})
@@ -87,13 +102,28 @@ func (s *screen) reopenTerminal(vm string, id int) {
 
 // showNew goes to a new terminal, which the state may not have yet.
 func (s *screen) showNew(vm string, id int) {
+	s.withNew(func() { s.go_(place{pageMachine, vm, strconv.Itoa(id)}) })
+}
+
+// showBelow is showNew for one below the VM's overview, if that is still shown.
+func (s *screen) showBelow(vm string, id int) {
+	s.withNew(func() {
+		s.last[vm] = id
+		s.render()
+		if s.below() == id {
+			s.focusTerminal(id)
+		}
+	})
+}
+
+func (s *screen) withNew(show func()) {
 	st := s.svc.State()
 	s.post(func() {
 		if st.Seq >= s.state.Seq {
 			s.state = st
 		}
 		s.syncTerminals()
-		s.go_(place{pageMachine, vm, strconv.Itoa(id)})
+		show()
 	})
 }
 
@@ -106,7 +136,7 @@ func (s *screen) focusTerminal(id int) {
 // shown are the terminals to show: the chosen one, and with s.split the one
 // after it, or before it if it is the last.
 func (s *screen) shown() []int {
-	id := s.at.term()
+	id := s.term()
 	if id == 0 {
 		return nil
 	}

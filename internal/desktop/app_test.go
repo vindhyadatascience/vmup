@@ -145,6 +145,11 @@ func (t *fakeTunnels) set(vm, key string) {
 	}
 	t.up[vm][key] = 42
 }
+func (t *fakeTunnels) StopTunnel(vm string, pp config.PortPair) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.up[vm], pp.Local+":"+pp.Remote)
+}
 func (t *fakeTunnels) StopAll(vm string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -323,6 +328,22 @@ func TestTunnelFailure(t *testing.T) {
 	op, _ := e.ended(e.StartTunnels("a"))
 	if op.Status != OpPartial || op.Message != "1 of 2 tunnels could not be opened" {
 		t.Errorf("op %+v", op)
+	}
+}
+
+func TestOneTunnel(t *testing.T) {
+	e := setup(t)
+	op, st := e.ended(e.StartTunnel("a", "8888"))
+	if ports := find(st, "a").Ports; op.Status != OpDone || op.Title != "Open tunnel 8888 to a" || ports[0].Up || !ports[1].Up {
+		t.Errorf("opened: op %+v, ports %+v", op, ports)
+	}
+	op, st = e.ended(e.StopTunnel("a", "8888"))
+	if ports := find(st, "a").Ports; op.Status != OpDone || ports[1].Up {
+		t.Errorf("closed: op %+v, ports %+v", op, ports)
+	}
+	e.tun.fail = "8787"
+	if op, _ = e.ended(e.StartTunnel("a", "8787")); op.Status != OpFailed || op.Message != "port in use" {
+		t.Errorf("failed: op %+v", op)
 	}
 }
 

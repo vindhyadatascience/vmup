@@ -317,6 +317,29 @@ func (a *App) StopTunnels(name string) (int, error) {
 	})
 }
 
+// StartTunnel opens one of a running VM's tunnels, by its local port.
+//
+//wails:ignore
+func (a *App) StartTunnel(name, local string) (int, error) {
+	return a.start(target{vm: name, tunnels: true}, "Open tunnel "+local+" to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+		res, err := c.StartTunnel(ctx, name, local)
+		if err != nil {
+			return err
+		}
+		return res.Err
+	})
+}
+
+// StopTunnel closes one of a VM's tunnels, by its local port, whichever program
+// opened it.
+//
+//wails:ignore
+func (a *App) StopTunnel(name, local string) (int, error) {
+	return a.start(target{vm: name, tunnels: true}, "Close tunnel "+local+" to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
+		return c.StopTunnel(ctx, name, local)
+	})
+}
+
 // Cancel stops a running operation. What it has done so far stays done.
 func (a *App) Cancel(id int) {
 	a.change(func() {

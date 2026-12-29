@@ -39,6 +39,7 @@ type filesInputs struct {
 	port    string
 	dark    bool
 	compact bool
+	wide    bool
 }
 
 // renderFiles shows the copying of files to and from a VM. How a copy gets on
@@ -50,7 +51,7 @@ func (s *screen) renderFiles() {
 	}
 	f := s.filesOf(vm.Name)
 	in := filesInputs{vm: vm.Name, run: vm.State == desktop.VMRunning, busy: s.changing(vm.Name) != nil, down: f.direction.Get() == "down",
-		dark: s.palette().dark, compact: s.compact()}
+		dark: s.palette().dark, compact: s.compact(), wide: s.wide()}
 	for _, o := range s.state.Ops {
 		if o.VM == vm.Name && o.Copies && len(in.copies) < 5 {
 			in.copies = append(in.copies, o)
@@ -149,7 +150,7 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 			return nil
 		})
 	}
-	parts := []el{form}
+	var parts []el
 	if len(in.copies) > 0 {
 		var rows []el
 		for _, o := range in.copies {
@@ -157,7 +158,7 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 		}
 		parts = append(parts, section("copies", "Recent copies", el{}, rows...))
 	}
-	return scrollRegion("page", formWidth, append(parts, s.ownTools(in))...)
+	return scrollRegion("page", s.formColumns(), s.twoColumns("files-columns", []el{form}, append(parts, s.ownTools(in)))...)
 }
 
 func (s *screen) check(id, name string, on *fluidui.Property[bool]) el {

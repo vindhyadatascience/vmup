@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 )
 
@@ -94,6 +95,113 @@ func TestSettle(t *testing.T) {
 		s.settle()
 		if s.at != test.want {
 			t.Errorf("%s: at %v, want %v", test.name, s.at, test.want)
+		}
+	}
+}
+
+func TestMachinesByCost(t *testing.T) {
+	vm := func(name string, state desktop.VMState) desktop.VM { return desktop.VM{Name: name, State: state} }
+	s := testScreen(desktop.State{VMs: []desktop.VM{vm("a", desktop.VMStopped), vm("b", desktop.VMRunning), vm("c", desktop.VMUnknown),
+		vm("d", desktop.VMStopped), vm("e", desktop.VMChanging)}})
+	order := func() (names []string, rows []sidebarVM) {
+		for _, vm := range s.machines() {
+			names, rows = append(names, vm.Name), append(rows, s.sidebarVM(vm))
+		}
+		return names, rows
+	}
+	names, rows := order()
+	if want := []string{"b", "e", "c", "a", "d"}; !slices.Equal(names, want) {
+		t.Errorf("order %v, want %v", names, want)
+	}
+	const row, group = rowHeight + rowGap, groupHeight + rowGap
+	if top, ok := vmTop(rows, "a"); !ok || top != 3*row+3*group {
+		t.Errorf("a at %v, %v", top, ok)
+	}
+	if top, ok := vmTop(rows[:2], "e"); !ok || top != row {
+		t.Errorf("e in a list of one group at %v, %v", top, ok)
+	}
+	s.state.Ops = []desktop.Op{{ID: 1, VM: "d", Title: "Start d", Status: desktop.OpRunning}}
+	if names, _ = order(); names[1] != "d" {
+		t.Errorf("order %v, want d second, as it starts", names)
+	}
+}
+
+// A title of a group must not be the last thing in sight of the palette's list.
+func TestPaletteShowsNoBareTitle(t *testing.T) {
+	for first := 1; first < 20; first++ {
+		var ids []string
+		for i := range 30 {
+			ids = append(ids, string(rune('A'+i)))
+		}
+		group := func(id string) string {
+			if int(id[0]-'A') < first {
+				return "one"
+			}
+			return "two"
+		}
+		h := paletteList(ids, group)
+		title := paletteGap + paletteTitle + float64(first)*paletteItem + 2*paletteGap // where the second one is
+		if h > paletteMost || h < paletteMost-paletteItem-paletteTitle-2*paletteGap {
+			t.Errorf("%d actions, then a title: %v high", first, h)
+		}
+		if h > title && h < title+paletteTitle+paletteItem/2 {
+			t.Errorf("%d actions, then a title: %v high ends in or under the title at %v", first, h, title)
+		}
+	}
+	if h := paletteList([]string{"a", "b"}, func(string) string { return "one" }); h != paletteMost {
+		t.Errorf("a short list: %v", h)
+	}
+}
+
+func TestFinished(t *testing.T) {
+	for title, want := range map[string]string{
+		"Start training": "Started training", "Log in to Google Cloud": "Logged in to Google Cloud",
+		"Open tunnel 8787 to analysis": "Opened tunnel 8787 to analysis", "Set up application credentials": "Terraform can use your account now",
+		"Frobnicate it": "Frobnicate it: done",
+	} {
+		if got := finished(title); got != want {
+			t.Errorf("%q: %q, want %q", title, got, want)
+		}
+	}
+}
+
+func TestLoginIsSaidOnce(t *testing.T) {
+	const what = "Log in."
+	for _, test := range []struct {
+		status        desktop.OpStatus
+		kind, missing core.AuthKind
+		want          string
+	}{
+		{desktop.OpDone, core.AuthLogin, core.AuthADC, "Logged in to Google Cloud. " + what},
+		{desktop.OpDone, core.AuthLogin, core.AuthLogin, what}, // it ran out since
+		{desktop.OpFailed, core.AuthLogin, core.AuthLogin, "The login did not finish. " + what},
+		{desktop.OpRunning, core.AuthLogin, core.AuthLogin, what},
+	} {
+		if got := afterLogin(desktop.Op{Title: "Log in to Google Cloud", Login: test.kind, Status: test.status}, test.missing, what); got != test.want {
+			t.Errorf("%+v: %q", test, got)
+		}
+	}
+}
+
+func TestTerminalBelowOverview(t *testing.T) {
+	s := testScreen(desktop.State{VMs: []desktop.VM{{Name: "a", State: desktop.VMRunning}, {Name: "b", State: desktop.VMStopped}},
+		Terminals: []desktop.Terminal{{ID: 1, VM: "a"}, {ID: 2, VM: "a"}, {ID: 3, VM: "b"}}})
+	for _, test := range []struct {
+		w, h float64
+		at   place
+		last int
+		want int
+	}{
+		{1600, 1000, place{pageMachine, "a", tabOverview}, 0, 2},
+		{1600, 1000, place{pageMachine, "a", tabOverview}, 1, 1},
+		{1600, 600, place{pageMachine, "a", tabOverview}, 0, 0},
+		{1040, 1000, place{pageMachine, "a", tabOverview}, 0, 0},
+		{1600, 1000, place{pageMachine, "a", tabFiles}, 0, 0},
+		{1600, 1000, place{pageMachine, "b", tabOverview}, 0, 0},
+	} {
+		s.width, s.height, s.at, s.last = test.w, test.h, test.at, map[string]int{"a": test.last}
+		if got := s.below(); got != test.want {
+			t.Errorf("%+v: %d", test, got)
 		}
 	}
 }

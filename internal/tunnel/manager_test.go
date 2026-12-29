@@ -86,6 +86,21 @@ func TestStalePIDKeepsNewerFile(t *testing.T) {
 	}
 }
 
+func TestStopTunnel(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m := NewManager()
+	gone, _ := fakeTunnel(t, "vmup-test-vm", "8787")
+	kept, _ := fakeTunnel(t, "vmup-test-vm", "8888")
+	m.StopTunnel("vmup-test-vm", config.PortPair{Local: gone, Remote: "8787"})
+	up := m.ActivePIDsForVM("vmup-test-vm")
+	if len(up) != 1 || up[kept+":8888"] == 0 {
+		t.Errorf("up %v, want only %s", up, kept)
+	}
+	if _, err := os.Stat(pidFilePath("vmup-test-vm", gone, "8787")); !os.IsNotExist(err) {
+		t.Error("PID file of the closed tunnel left behind")
+	}
+}
+
 func TestStopTransferTunnel(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := NewManager()

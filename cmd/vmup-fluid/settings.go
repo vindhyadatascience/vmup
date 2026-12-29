@@ -34,17 +34,11 @@ func (s *screen) renderSettings() {
 			terminal: fluidui.NewProperty(cmp.Or(set.Terminal, automatic)), theme: fluidui.NewProperty(s.theming.mode),
 			imagesProblem: fluidui.NewProperty(""), dirProblem: fluidui.NewProperty("")}
 	}
-	s.region("page", []any{"settings", set, s.palette().dark, s.compact()}, func() el { return s.settingsPage(set, s.setting) })
+	s.region("page", []any{"settings", set, s.palette().dark, s.compact(), s.wide()}, func() el { return s.settingsPage(set, s.setting) })
 }
 
 func (s *screen) settingsPage(set desktop.Settings, f *settingsForm) el {
-	card := func(id, title string, children ...el) el {
-		return fluidui.FlexColumn(
-			fluidui.Text(title).ID(id+"-title").FontSize(textBody).Weight(600),
-			fluidui.FlexColumn(children...).ID(id+"-card").Gap(space3).Padding(space4).Fluid().
-				Background(fluidui.Paint{Theme: fluidui.ColorCard}).Border(1, fluidui.Paint{Theme: fluidui.ColorBorder}).Radius(radiusCard),
-		).ID(id).Gap(space2).Fluid()
-	}
+	card := func(id, title string, children ...el) el { return formCard(id, title, space3, children...) }
 	save := func(p *fluidui.Property[string], saved string) func(string) bool {
 		return func(t string) bool { return strings.TrimSpace(t) != saved }
 	}
@@ -96,13 +90,11 @@ func (s *screen) settingsPage(set desktop.Settings, f *settingsForm) el {
 			Margin(28, 0, 0, 0).BindEnabled(fluidui.Computed(f.dir, save(f.dir, set.DataDir))),
 	).ID("set-dir-row").Gap(space2).Align(fluidui.AlignStart).Fluid()
 
-	return scrollRegion("page", formWidth,
-		card("set-look", "Appearance", theme),
-		card("set-terminals", "Terminals", outside),
-		card("set-vms", "New VMs", images, s.problemText("set-images-problem", f.imagesProblem)),
-		card("set-data", "Data", dir, s.problemText("set-dir-problem", f.dirProblem)),
-		small("set-version", "vmup "+version),
-	)
+	return scrollRegion("page", s.formColumns(), append(s.twoColumns("set-columns",
+		[]el{card("set-look", "Appearance", theme), card("set-terminals", "Terminals", outside)},
+		[]el{card("set-vms", "New VMs", images, s.problemText("set-images-problem", f.imagesProblem)),
+			card("set-data", "Data", dir, s.problemText("set-dir-problem", f.dirProblem))},
+	), small("set-version", "vmup "+version))...)
 }
 
 func automaticTerminal(set desktop.Settings) string {
@@ -263,8 +255,26 @@ func (s *screen) loginButtons(kind core.AuthKind, login desktop.Op, v fluidui.Va
 
 type noticeInputs struct {
 	pre   desktop.Preflight
-	login desktop.Op
+	login desktop.Op // the one that runs, or else the last
 	dark  bool
+}
+
+// noticed is whether the banner about a missing login is shown.
+func (s *screen) noticed() bool {
+	p := s.state.Preflight
+	return p != nil && !p.Ready && !s.needsSetup() && !s.zen
+}
+
+// afterLogin adds how the last login ended to what the banner says about the one
+// that is missing. There is no other message about it.
+func afterLogin(last desktop.Op, missing core.AuthKind, what string) string {
+	switch {
+	case last.Status == desktop.OpDone && last.Login != missing:
+		return finished(last.Title) + ". " + what
+	case last.Status == desktop.OpFailed && last.Login == missing:
+		return "The login did not finish. " + what
+	}
+	return what
 }
 
 // renderNotice reminds of a login that is missing, above every page.
@@ -275,25 +285,38 @@ func (s *screen) renderNotice() {
 	}
 	if o := s.login(); o != nil {
 		in.login = *o
+	} else if i := slices.IndexFunc(s.state.Ops, func(o desktop.Op) bool { return o.Login != "" }); i >= 0 {
+		in.login = s.state.Ops[i]
 	}
 	s.region("notice", in, func() el {
 		if in.pre.Ready {
 			return fluidui.FlexRow()
 		}
+		missing := core.AuthADC
+		if !in.pre.LoggedIn {
+			missing = core.AuthLogin
+		}
 		what, actions := "", []el(nil)
+		running := in.login
+		if running.Status != desktop.OpRunning {
+			running = desktop.Op{}
+		}
 		switch {
 		case !in.pre.GCloudInstalled:
 			what = "The gcloud command line is not installed, so VMs cannot be reached."
 			actions = []el{button("notice-install", "Open instructions", lucide.ExternalLink, fluidui.Outline, func() { s.do("Could not open the browser", s.svc.OpenInstallPage) })}
 		case !in.pre.LoggedIn:
-			what, actions = "You are not logged in to Google Cloud, so VMs cannot be reached.", s.loginButtons(core.AuthLogin, in.login, fluidui.Outline)
+			what, actions = "You are not logged in to Google Cloud, so VMs cannot be reached.", s.loginButtons(core.AuthLogin, running, fluidui.Outline)
 		default:
-			what, actions = "To create or change VMs, let Terraform use your account too.", s.loginButtons(core.AuthADC, in.login, fluidui.Outline)
+			what, actions = "To create or change VMs, let Terraform use your account too.", s.loginButtons(core.AuthADC, running, fluidui.Outline)
+		}
+		if in.login.Status == desktop.OpFailed && in.login.Login == missing {
+			actions = append([]el{button("notice-log", "Show log", 0, fluidui.Ghost, func() { s.op[""] = in.login.ID; s.go_(place{page: pageActivity}) })}, actions...)
 		}
 		p := s.palette()
 		return fluidui.FlexRow(append([]el{
 			icon("notice-icon", lucide.TriangleAlert, 16, p.warn),
-			text("notice-text", what).Grow(1).Basis(px(0)).MinWidth(px(0)),
+			text("notice-text", afterLogin(in.login, missing, what)).Grow(1).Basis(px(0)).MinWidth(px(0)),
 		}, actions...)...).Align(fluidui.AlignCenter).Gap(space3).Padding(6, space6).Fluid().Background(fluidui.Solid(p.warnWash))
 	})
 }
