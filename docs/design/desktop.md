@@ -357,7 +357,8 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - The log of something running does not scroll to its end by itself (vmup-3np.g5op).
 - An error of a form is not shown at the field it is about, because core reports only a
   sentence (vmup-3np.e3vm).
-- The app was looked at on macOS only. It compiles for Linux and Windows (vmup-3np.l0pk).
+- Only macOS was looked at closely. On Linux the first frame is checked by CI, drawn in
+  software. For Windows the app is only compiled.
 - The sidebar has a fixed width and cannot be hidden except with Only the terminal.
 
 ## Taking the pictures

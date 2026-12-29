@@ -71,6 +71,60 @@ jobs:
           go vet ./cmd/vmup-app ./internal/desktop
           go build -tags production -o /dev/null ./cmd/vmup-app
 
+  # The desktop app drawn on the GPU (cmd/vmup-fluid), without cgo for every
+  # system. On Linux it opens GTK when it runs, so building needs nothing.
+  fluid:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build and vet (all platforms)
+        run: |
+          for platform in darwin/arm64 darwin/amd64 windows/amd64 windows/arm64 linux/amd64 linux/arm64; do
+            echo "$platform"
+            export GOOS="${platform%/*}" GOARCH="${platform#*/}"
+            go build -tags production,desktop,purego -o /dev/null ./cmd/vmup-fluid
+            go vet -tags desktop,purego ./cmd/vmup-fluid
+          done
+
+      # Starts the app on a pretend cloud and looks at its first frame. The runner
+      # has no GPU, so Mesa draws it in software.
+      - name: Test, with the first frame
+        env:
+          VMUP_NEED_SHOT: "1"
+          WAILS_FLUIDUI_SOFTWARE: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgtk-4-1 libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri
+          xvfb-run -a -s "-screen 0 1600x1200x24" go test -tags desktop,purego ./cmd/vmup-fluid
+
+  # The same on a Mac, as it is shipped there: with cgo, in a bundle. The first
+  # frame is skipped if the runner has no GPU; macOS cannot draw it in software.
+  fluid-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test, with the first frame if there is a GPU
+        run: go test -v -run TestFirstFrame ./cmd/vmup-fluid
+
+      - name: Package
+        working-directory: cmd/vmup-fluid
+        run: |
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+          "$(go env GOPATH)/bin/wails3" task package UNIVERSAL=true
+          bin/vmup.app/Contents/MacOS/vmup-fluid --version
+
   # install.ps1 cannot be exercised on the Linux runner, and a broken installer
   # is only discovered by users. This parses it, then runs it twice: once to
   # install, once to exercise the upgrade path over an existing binary (Windows

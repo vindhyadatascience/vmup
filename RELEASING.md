@@ -135,6 +135,34 @@ experience for exactly one install path: downloading a release archive in a
 browser. Users who install via `install.sh`, or who update in place, were never
 Gatekeeper-checked to begin with.
 
+## The desktop app
+
+It is not part of a release yet. These build what a release would have, from
+`cmd/vmup-fluid` on a Mac, with the Wails CLI in the version `go.mod` names:
+
+```bash
+wails3 task package UNIVERSAL=true VERSION=v1.2.3 \
+  SIGN="Developer ID Application: NAME (TEAM)"            # bin/vmup.app
+wails3 task build GOOS=windows GOARCH=amd64 VERSION=v1.2.3   # bin/vmup-fluid.exe, also arm64
+wails3 task build GOOS=linux GOARCH=amd64 VERSION=v1.2.3     # bin/vmup-fluid, also arm64
+```
+
+`SIGN` names a certificate in the keychain and signs with the hardened runtime, a
+timestamp and `build/darwin/entitlements.plist`, as notarization demands; without it
+the signature is ad hoc and only good for trying the app. Then notarize the bundle
+with the App Store Connect key of Step 2, and staple the ticket, which a bundle can
+have:
+
+```bash
+ditto -c -k --keepParent bin/vmup.app vmup.zip
+xcrun notarytool submit vmup.zip --wait --key KEY.p8 --key-id ID --issuer ISSUER
+xcrun stapler staple bin/vmup.app     # and zip it again
+spctl --assess --type execute -vv bin/vmup.app
+```
+
+The Windows and Linux builds need no C compiler. On Linux the app needs GTK 4 and
+OpenGL when it runs (`libgtk-4-1 libegl1 libgl1` on Debian and Ubuntu), not WebKitGTK.
+
 ## Local testing
 
 With [GoReleaser](https://goreleaser.com/install/) installed:
