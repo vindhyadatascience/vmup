@@ -43,6 +43,8 @@ func (s *screen) region(id string, inputs any, build func() el) {
 		log.Printf("region %s: %v", id, err)
 		_ = s.ui.AddChildTree(id, fluidui.FlexRow().ID(body)) // for the next RemoveTree
 	}
+	s.watchPresses(body)
+	s.rebuilt = true
 	if scrolled == nil && at.Offset.Y > 0 {
 		_ = s.ui.ScrollTo(scroll, 0, at.Offset.Y)
 	}
@@ -51,6 +53,38 @@ func (s *screen) region(id string, inputs any, build func() el) {
 			s.ui.RestoreFocus(focused)
 		}
 	}
+}
+
+// watchPresses has every control below the widget root say when it is pressed and
+// let go, because render waits for the end of a click. The toolkit has no way to
+// ask. Fields are left out: it does not tell them when a selection ends.
+func (s *screen) watchPresses(root string) {
+	below := map[string]bool{root: true}
+	for _, info := range s.ui.Inspect() { // parents come first
+		if !below[info.ID] && !below[info.Parent] {
+			continue
+		}
+		below[info.ID] = true
+		switch info.Kind {
+		case fluidui.ButtonKind, fluidui.CheckboxKind, fluidui.SwitchKind, fluidui.ToggleKind, fluidui.ToggleGroupKind,
+			fluidui.RadioKind, fluidui.TabKind, fluidui.SelectKind, fluidui.DropdownKind:
+			if w, ok := s.ui.Lookup(info.ID); ok && w.OnPointer == nil {
+				w.OnPointer = s.pointer
+			}
+		}
+	}
+}
+
+// pointer hears the presses of the controls, and leaves them to the toolkit.
+func (s *screen) pointer(e fluidui.PointerEvent) bool {
+	switch e.Phase {
+	case fluidui.PointerPress:
+		s.pressed = true
+	case fluidui.PointerRelease, fluidui.PointerCancel:
+		s.pressed = false
+		s.post(s.render) // after the click, which comes next
+	}
+	return false
 }
 
 // redone wraps the inputs of a region that is to be built again although they
