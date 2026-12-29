@@ -40,6 +40,8 @@ type headerInputs struct {
 	compact bool
 	disks   int
 	editing string
+	waiting string // why the form cannot be reviewed yet
+	broken  bool
 	loaded  bool
 	openIn  []fluidui.SelectOption
 }
@@ -56,6 +58,9 @@ func (s *screen) renderHeader() {
 		in.disks = len(s.state.Disks)
 	case pageForm:
 		in.editing = s.at.vm
+		if s.form != nil {
+			in.waiting, in.broken = s.form.waiting(), s.form.broken != ""
+		}
 	}
 	s.region("header", in, func() el {
 		if in.page == pageMachine || in.page == pageWelcome {
@@ -77,8 +82,8 @@ func (s *screen) headerOf(in headerInputs) el {
 		if in.editing != "" {
 			title = "Edit " + in.editing
 		}
-		return s.header(pageTitle(title, ""), button("form-cancel", "Cancel", 0, fluidui.Ghost, s.closeForm),
-			button("form-review", "Review…", 0, fluidui.Default, s.reviewForm))
+		return s.header(pageTitle(title, in.waiting), button("form-cancel", "Cancel", 0, fluidui.Ghost, s.closeForm),
+			button("form-review", "Review…", 0, fluidui.Default, s.reviewForm).Disabled(in.waiting != "" || in.broken))
 	case pageDisks:
 		if in.disks == 0 {
 			return s.header(pageTitle("Data disks", ""))
@@ -413,6 +418,7 @@ func (s *screen) banner(in bannerInputs) el {
 type overviewInputs struct {
 	vm      desktop.VM
 	info    desktop.VMInfo
+	unread  string // why there is no info
 	local   bool
 	busy    bool
 	reveal  bool
@@ -432,7 +438,7 @@ func (s *screen) renderOverview() {
 		in.columns = 2
 	}
 	if vm := s.vm(s.at.vm); vm != nil {
-		in.vm, in.info, in.busy = *vm, s.infos[vm.Name], s.changing(vm.Name) != nil
+		in.vm, in.info, in.unread, in.busy = *vm, s.infos[vm.Name], s.unread[vm.Name], s.changing(vm.Name) != nil
 		in.room, in.below = s.roomBelow(), s.below() != 0
 		if in.columns == 3 && vm.State != desktop.VMRunning {
 			for _, o := range s.state.Ops {
@@ -464,6 +470,9 @@ func (s *screen) overview(in overviewInputs) el {
 	var alert []el
 	if in.vm.StatusError != "" {
 		alert = append(alert, s.note("vm-problem", lucide.TriangleAlert, s.palette().bad, s.palette().badWash, "The VM could not be read: "+in.vm.StatusError))
+	}
+	if in.unread != "" {
+		alert = append(alert, s.note("vm-unread", lucide.TriangleAlert, s.palette().bad, s.palette().badWash, in.unread))
 	}
 	if in.columns == 1 {
 		return scrollRegion("page", pageWidth, append(alert, append(left, right...)...)...)
@@ -573,10 +582,13 @@ func (s *screen) connections(in overviewInputs) el {
 			glyph, ink, state = lucide.Plug, s.palette().ok, "Open"
 		}
 		detail := state
+		if p.Label != "" {
+			detail += " · " + p.Label
+		}
 		if p.Remote != p.Local {
 			detail += " · port " + p.Remote + " on the VM"
 		}
-		if name := services[p.Remote]; name != "" {
+		if name := services[p.Remote]; name != "" && p.Label == "" {
 			detail += " · " + name
 		}
 		parts := []el{
@@ -639,13 +651,16 @@ func (s *screen) signIn(in overviewInputs) el {
 	if in.reveal {
 		password, glyph, name = in.info.Password, lucide.EyeOff, "Hide the password"
 	}
-	return section("signin", "Signing in", el{},
-		fact("user", "Username", mono("user-value", in.vm.Username).Truncate(), s.copyButton("user-copy", "Copy the username", in.vm.Username)),
-		fact("password", "Password", mono("password-value", password).Truncate(),
+	rows := []el{fact("user", "Username", mono("user-value", in.vm.Username).Truncate(), s.copyButton("user-copy", "Copy the username", in.vm.Username))}
+	if in.info.Password != "" { // not read yet, or there is none
+		rows = append(rows, fact("password", "Password", mono("password-value", password).Truncate(),
 			iconButton("password-show", name, glyph, func() { s.reveal = !s.reveal; s.render() }),
-			s.copyButton("password-copy", "Copy the password", in.info.Password)),
-		fact("ssh", "SSH", mono("ssh-value", in.info.SSHCommand).Truncate(), s.copyButton("ssh-copy", "Copy the SSH command", in.info.SSHCommand)),
-	)
+			s.copyButton("password-copy", "Copy the password", in.info.Password)))
+	}
+	if in.info.SSHCommand != "" {
+		rows = append(rows, fact("ssh", "SSH", mono("ssh-value", in.info.SSHCommand).Truncate(), s.copyButton("ssh-copy", "Copy the SSH command", in.info.SSHCommand)))
+	}
+	return section("signin", "Signing in", small("signin-for", "To services such as RStudio"), rows...)
 }
 
 func (s *screen) copyButton(id, name, value string) el {

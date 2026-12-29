@@ -414,7 +414,7 @@ func (a *App) refreshTunnels() {
 	changed := false
 	a.mu.Lock()
 	for i, vm := range a.state.VMs {
-		if ports := mergePorts(vm.configured, byVM[vm.Name]); !slices.Equal(ports, vm.Ports) {
+		if ports := mergePorts(vm.configured, vm.portNames, byVM[vm.Name]); !slices.Equal(ports, vm.Ports) {
 			a.state.VMs[i].Ports = ports
 			changed = true
 		}

@@ -234,6 +234,7 @@ func TestStatusInSidebar(t *testing.T) {
 		{nil, "Running · 1 tunnel"},
 		{op("Stop a", desktop.OpRunning), "Stopping…"},
 		{op("Stop a", desktop.OpFailed), "Stop failed"},
+		{op("Create a", desktop.OpPartial), "Create partly failed"},
 		{op("Stop a", desktop.OpDone), "Running · 1 tunnel"},
 	} {
 		s := testScreen(desktop.State{VMs: []desktop.VM{vm}, Ops: test.ops})

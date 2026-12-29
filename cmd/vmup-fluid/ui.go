@@ -24,14 +24,15 @@ type el = fluidui.Element
 func px(v float64) fluidui.Length { return fluidui.Px(v) }
 
 // region fills the container id with what build returns, unless inputs, which
-// has to hold everything build reads, is as it was the last time. Focus and the
-// place the user has scrolled to are kept. It runs on the UI goroutine.
+// has to hold everything build reads, is as it was the last time. Focus, with
+// the caret, and the place the user has scrolled to are kept. It runs on the UI goroutine.
 func (s *screen) region(id string, inputs any, build func() el) {
 	if last, ok := s.regions[id]; ok && reflect.DeepEqual(last, inputs) {
 		return
 	}
 	body, scroll := id+"-body", id+"-scroll"
 	focused := s.ui.Focused()
+	anchor, caret, editing := s.ui.Selection(focused)
 	at, scrolled := s.ui.ScrollState(scroll)
 	if _, ok := s.regions[id]; ok {
 		if err := s.ui.RemoveTree(body); err != nil {
@@ -51,6 +52,9 @@ func (s *screen) region(id string, inputs any, build func() el) {
 	if focused != "" && s.ui.Focused() != focused {
 		if _, ok := s.ui.Lookup(focused); ok {
 			s.ui.RestoreFocus(focused)
+			if editing {
+				_ = s.ui.SetSelection(focused, anchor, caret)
+			}
 		}
 	}
 }

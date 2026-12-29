@@ -27,6 +27,7 @@ type Config struct {
 	MachineType  string
 	BootDiskSize string
 	PortMapping  string
+	PortLabels   string // what the user calls the ports, by local one: "8787:RStudio,9000:My app"
 	// TailscaleSecret is Settings.TailscaleSecret when the VM was created.
 	TailscaleSecret string
 }
@@ -44,6 +45,17 @@ func (c Config) PortMappings() []PortPair {
 		}
 	}
 	return pairs
+}
+
+// PortNames are the PortLabels by local port.
+func (c Config) PortNames() map[string]string {
+	names := make(map[string]string)
+	for _, l := range strings.Split(c.PortLabels, ",") {
+		if port, name, ok := strings.Cut(l, ":"); ok {
+			names[strings.TrimSpace(port)] = strings.TrimSpace(name)
+		}
+	}
+	return names
 }
 
 func BaseDir() string {
@@ -100,6 +112,7 @@ func LoadTFVars(path string) (Config, error) {
 		MachineType:  kv["machine-type"],
 		BootDiskSize: kv["boot-disk-size"],
 		PortMapping:  kv["port-mapping"],
+		PortLabels:   kv["port-labels"],
 
 		TailscaleSecret: kv["tailscale-secret"],
 	}, scanner.Err()
@@ -129,6 +142,7 @@ func WriteTFVars(path string, cfg Config) error {
 		{"machine-type", cfg.MachineType},
 		{"boot-disk-size", cfg.BootDiskSize},
 		{"port-mapping", cfg.PortMapping},
+		{"port-labels", cfg.PortLabels},
 		{"tailscale-secret", cfg.TailscaleSecret},
 	}
 	for _, l := range lines {

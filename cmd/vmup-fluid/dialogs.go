@@ -96,12 +96,17 @@ func (s *screen) renderQuestion() {
 	if s.state.Question != nil {
 		q = *s.state.Question
 	}
+	asked := false
 	s.region("overlays", q, func() el {
 		if q.ID == 0 {
 			return fluidui.FlexColumn()
 		}
+		asked = true
 		return s.question(q)
 	})
+	if asked && q.TypeName != "" {
+		s.ui.FocusWidget("question-name")
+	}
 }
 
 // destructive are the answers after which something is lost.
