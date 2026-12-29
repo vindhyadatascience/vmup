@@ -30,6 +30,8 @@ You can also build directly with `go build -o vmup .`.
   Terraform only through `internal/core`
 - `cmd/vmup-app/` — the desktop app's window, tray icon and React frontend, on Wails;
   see [Desktop app](README.md#desktop-app) for building it
+- `cmd/vmup-fluid/` — the same app drawn on the GPU in Go, which is to replace it; its
+  design is in [docs/design/desktop.md](docs/design/desktop.md)
 - `internal/desktop/` — what the desktop app does, without Wails: background
   operations, state and the tray menu
 - `internal/fakecloud/` — a pretend Google Cloud for trying out and testing the

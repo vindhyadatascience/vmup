@@ -369,7 +369,8 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - Between 900 and 1359 wide, forms are one column of 640 with room to the right.
 - The theme chosen in Settings is not remembered; core has no setting for it (vmup-3np.i7st).
 - The log of something running does not scroll to its end by itself (vmup-3np.g5op).
-- The app was looked at on macOS only. It compiles for Linux and Windows (vmup-3np.l0pk).
+- Only macOS was looked at closely. On Linux the first frame is checked by CI, drawn in
+  software. For Windows the app is only compiled.
 - The sidebar has a fixed width and cannot be hidden except with Only the terminal.
 
 ## Taking the pictures

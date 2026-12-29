@@ -54,6 +54,17 @@ cloud, never with your real VMs. `FAKE=slow` keeps it reading the VMs for a whil
 `FAKE=empty` has none, `FAKE=many` has more, one with a long name, and `FAKE=setup`
 is not logged in. `VMUP_SIZE=800x560` in the environment sets the window's size.
 
+`go test ./cmd/vmup-fluid` also starts that window, off the screen, on the pretend
+cloud and checks the first frame it draws (`TestFirstFrame`). It is skipped where
+there is no GPU or, on Linux, no display. On Linux and Windows
+`WAILS_FLUIDUI_SOFTWARE=1` draws without a GPU, and `VMUP_NEED_SHOT=1` makes a skip a
+failure. Without a screen, as CI runs it on Linux:
+
+```bash
+CGO_ENABLED=0 VMUP_NEED_SHOT=1 WAILS_FLUIDUI_SOFTWARE=1 \
+  xvfb-run -a go test -tags desktop,purego ./cmd/vmup-fluid
+```
+
 ### Driving it
 
 - State comes from the server, so wait for the text you expect rather than for the
