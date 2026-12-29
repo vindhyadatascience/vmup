@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image/color"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
@@ -15,8 +16,11 @@ import (
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 )
 
-// rowHeight is the height of a row with two lines.
-const rowHeight = 44.0
+const (
+	rowHeight   = 44.0 // of a row with two lines
+	rowGap      = 2.0
+	groupHeight = 24.0 // of the title of a group of VMs
+)
 
 type sidebarInputs struct {
 	at         place
@@ -44,7 +48,7 @@ func (s *screen) renderSidebar() {
 	in := sidebarInputs{at: s.at, loaded: s.state.Loaded, refreshing: s.state.Refreshing, compact: s.compact(),
 		local: len(s.sessions("")), disks: len(s.state.Disks)}
 	in.at.tab = ""
-	for _, vm := range s.state.VMs {
+	for _, vm := range s.machines() {
 		in.vms = append(in.vms, s.sidebarVM(vm))
 	}
 	for _, o := range s.state.Ops {
@@ -56,10 +60,68 @@ func (s *screen) renderSidebar() {
 	s.region("sidebar", in, func() el { return s.sidebar(in) })
 }
 
+// The groups of VMs in the sidebar, in their order: what costs money by the hour
+// is on top.
+const (
+	groupRunning = iota // or on the way there or back
+	groupUnknown
+	groupOff
+)
+
+var groupNames = [...]string{groupRunning: "Running", groupUnknown: "Status unknown", groupOff: "Not running"}
+
+func groupOf(state desktop.VMState) int {
+	switch state {
+	case desktop.VMRunning, desktop.VMChanging:
+		return groupRunning
+	case desktop.VMStopped:
+		return groupOff
+	}
+	return groupUnknown
+}
+
+// machines are the VMs in the order of the sidebar, which is also that of the
+// numbers of their shortcuts: by group, then as they come, by name.
+func (s *screen) machines() []desktop.VM {
+	group := func(vm desktop.VM) int { state, _ := s.status(vm); return groupOf(state) }
+	out := slices.Clone(s.state.VMs)
+	slices.SortStableFunc(out, func(a, b desktop.VM) int { return group(a) - group(b) })
+	return out
+}
+
+// groupSizes counts the VMs of each group. The groups have titles only if there
+// are two at least.
+func groupSizes(vms []sidebarVM) (sizes [len(groupNames)]int, titled bool) {
+	groups := 0
+	for _, vm := range vms {
+		g := groupOf(vm.state)
+		if sizes[g]++; sizes[g] == 1 {
+			groups++
+		}
+	}
+	return sizes, groups > 1
+}
+
+// vmTop is how far down its list a VM's row is, or false if it is not in it.
+func vmTop(vms []sidebarVM, name string) (float64, bool) {
+	_, titled := groupSizes(vms)
+	top, last := 0.0, -1
+	for _, vm := range vms {
+		if g := groupOf(vm.state); titled && g != last {
+			top, last = top+groupHeight+rowGap, g
+		}
+		if vm.name == name {
+			return top, true
+		}
+		top += rowHeight + rowGap
+	}
+	return 0, false
+}
+
 // doing is an operation's title as what is going on, by its first word.
 var doing = map[string]string{
 	"Start": "Starting…", "Stop": "Stopping…", "Create": "Being created…", "Update": "Updating…", "Destroy": "Being destroyed…",
-	"Attach": "Attaching a disk…", "Detach": "Detaching a disk…", "Open": "Opening tunnels…",
+	"Attach": "Attaching a disk…", "Detach": "Detaching a disk…", "Open": "Opening tunnels…", "Close": "Closing tunnels…",
 }
 
 // status is a VM's status with what vmup is doing to it, which it knows sooner.
@@ -141,11 +203,8 @@ func (s *screen) sidebar(in sidebarInputs) el {
 	} else {
 		refresh = iconButton("refresh", "Refresh ("+keys("R")+")", lucide.RefreshCw, s.svc.Refresh)
 	}
-	// The top is where macOS puts the window's buttons.
-	top := fluidui.FlexRow(spacer("top-gap"), refresh).ID("sidebar-top").Align(fluidui.AlignCenter).
-		Height(px(headerHeight)).NoShrink().Fluid().Padding(0, space2).WindowDrag()
-
-	search := fluidui.Button("").ID("search").Variant(fluidui.Outline).AccessibleName("Search or run a command").Fluid().NoShrink().
+	search := fluidui.Button("").ID("search").Variant(fluidui.Outline).AccessibleName("Search or run a command").
+		Grow(1).Basis(px(0)).MinWidth(px(0)).
 		OnClick(s.openPalette)
 	search.Widget.PaintControl = func(r *fluidui.Renderer, w *fluidui.Widget, st fluidui.ControlState) bool {
 		b, t := w.Bounds, r.Theme
@@ -158,16 +217,22 @@ func (s *screen) sidebar(in sidebarInputs) el {
 		if st.Focused {
 			focusRing(r, b, radiusRow)
 		}
-		_ = r.DrawIcon(fluidui.Rect{X: b.X + 9, Y: b.Y + (b.H-14)/2, W: 14, H: 14}, lucide.Search, fluidui.IconOptions{Color: t.MutedForeground})
+		_ = r.DrawIcon(fluidui.Rect{X: b.X + 8, Y: b.Y + (b.H-14)/2, W: 14, H: 14}, lucide.Search, fluidui.IconOptions{Color: t.MutedForeground})
 		hint := keys("K")
 		hw := textWidth(r, hint, textSmall, 400)
-		label(r, fluidui.Rect{X: b.X + 31, Y: b.Y, W: b.W - 31 - hw - 16, H: b.H}, "Search", textBody, 400, t.MutedForeground)
+		label(r, fluidui.Rect{X: b.X + 28, Y: b.Y, W: b.W - 28 - hw - 12, H: b.H}, "Search", textBody, 400, t.MutedForeground)
 		label(r, fluidui.Rect{X: b.X + b.W - hw - 9, Y: b.Y, W: hw + 2, H: b.H}, hint, textSmall, 400, t.MutedForeground)
 		return true
 	}
 
+	// The top row is where macOS puts the window's buttons, so the search is
+	// beside them there and has the row to itself elsewhere.
+	top := fluidui.FlexRow(s.windowButtons(), search).ID("sidebar-top").Align(fluidui.AlignCenter).
+		Height(px(headerHeight)).NoShrink().Fluid().Padding(0, space1).WindowDrag()
+
 	head := fluidui.FlexRow(
 		small("machines-title", "Machines").Weight(600).Grow(1),
+		refresh,
 		iconButton("new-vm", "New VM ("+keys("N")+")", lucide.Plus, func() { s.openForm("") }),
 		menu("machines-menu", "All machines", []fluidui.SelectOption{
 			{Value: "stop-all", Label: "Stop all VMs…", Disabled: len(in.vms) == 0},
@@ -175,7 +240,15 @@ func (s *screen) sidebar(in sidebarInputs) el {
 	).ID("machines-head").Align(fluidui.AlignCenter).Gap(0).Padding(0, 0, 0, space2).Fluid()
 
 	var rows []el
+	sizes, titled := groupSizes(in.vms)
+	last := -1
 	for i, vm := range in.vms {
+		if g := groupOf(vm.state); titled && g != last {
+			last = g
+			id := fmt.Sprint("vm-group-", g)
+			rows = append(rows, fluidui.FlexRow(small(id+"-title", fmt.Sprintf("%s · %d", groupNames[g], sizes[g]))).ID(id).
+				Align(fluidui.AlignCenter).Height(px(groupHeight)).Padding(0, space2).NoShrink().Fluid())
+		}
 		on := in.at.page == pageMachine && in.at.vm == vm.name || in.at.page == pageForm && in.at.vm == vm.name && vm.name != ""
 		r := s.machineRow("vm-"+vm.name, vm.name, vm.detail, vm.terminals, vm.failed, on, func() { s.go_(place{page: pageMachine, vm: vm.name}) },
 			func(r *fluidui.Renderer, b fluidui.Rect) { drawStatus(r, b, vm.state) })
@@ -194,16 +267,8 @@ func (s *screen) sidebar(in sidebarInputs) el {
 	case len(rows) == 0:
 		rows = append(rows, small("no-vms", "No VMs yet").Padding(space2))
 	}
-	local := "No terminals"
-	if in.local > 0 {
-		local = plural(in.local, "terminal")
-	}
-	rows = append(rows, s.machineRow("vm:local", "This computer", local, 0, false, in.at.page == pageMachine && in.at.vm == "", s.openLocal,
-		func(r *fluidui.Renderer, b fluidui.Rect) {
-			_ = r.DrawIcon(b.Inset(-2), lucide.Laptop, fluidui.IconOptions{Color: r.Theme.MutedForeground})
-		}))
 	machines := fluidui.ScrollArea(
-		fluidui.FlexColumn(rows...).ID("machines").Gap(2).Fluid().Padding(2, 0),
+		fluidui.FlexColumn(rows...).ID("machines").Gap(rowGap).Fluid().Padding(2, 0),
 	).ID("sidebar-scroll").Grow(1).Fluid().MinHeight(px(0))
 
 	activity := ""
@@ -212,16 +277,19 @@ func (s *screen) sidebar(in sidebarInputs) el {
 	} else if in.failed {
 		activity = "Failed"
 	}
+	page := func(id, name string, glyph lucide.Icon, badge, page string) el {
+		return navRow(id, name, glyph, badge, in.at.page == page, func() { s.go_(place{page: page}) })
+	}
 	nav := fluidui.FlexColumn(
-		s.navRow("nav-disks", "Data disks", lucide.HardDrive, count(in.disks), in.at.page == pageDisks, pageDisks),
-		s.navRow("nav-activity", "Activity", lucide.Activity, activity, in.at.page == pageActivity, pageActivity),
-		s.navRow("nav-settings", "Settings", lucide.Settings, "", in.at.page == pageSettings, pageSettings),
+		navRow("vm:local", "This computer", lucide.Laptop, count(in.local), in.at.page == pageMachine && in.at.vm == "", s.openLocal),
+		page("nav-disks", "Data disks", lucide.HardDrive, count(in.disks), pageDisks),
+		page("nav-activity", "Activity", lucide.Activity, activity, pageActivity),
+		page("nav-settings", "Settings", lucide.Settings, "", pageSettings),
 	).ID("nav").Gap(2).Fluid().NoShrink()
 
 	inner := fluidui.FlexColumn(
 		top,
-		fluidui.FlexColumn(search).ID("search-box").Fluid().NoShrink().Padding(0, space1),
-		head.Margin(space3, 0, 0, 0),
+		head,
 		machines,
 		rule("nav-rule"),
 		nav,
@@ -279,8 +347,13 @@ func (s *screen) machineRow(id, name, detail string, terminals int, failed, on b
 	}).Height(px(rowHeight)).NoShrink().Fluid()
 }
 
-func (s *screen) navRow(id, name string, glyph lucide.Icon, badge string, on bool, page string) el {
-	return tile(id, name+" "+badge, on, func() { s.go_(place{page: page}) }, func(r *fluidui.Renderer, b fluidui.Rect, t fluidui.Theme) {
+func navRow(id, name string, glyph lucide.Icon, badge string, on bool, fn func()) el {
+	spoken := name + " " + badge
+	terminals := id == "vm:local" && badge != "" // counted as for the VMs
+	if terminals {
+		spoken = name + ", terminals: " + badge
+	}
+	return tile(id, spoken, on, fn, func(r *fluidui.Renderer, b fluidui.Rect, t fluidui.Theme) {
 		_ = r.DrawIcon(fluidui.Rect{X: b.X + 7, Y: b.Y + (b.H-16)/2, W: 16, H: 16}, glyph, fluidui.IconOptions{Color: t.MutedForeground})
 		w := 0.0
 		if badge != "" {
@@ -294,6 +367,10 @@ func (s *screen) navRow(id, name string, glyph lucide.Icon, badge string, on boo
 			w = textWidth(r, badge, textSmall, 500)
 			label(r, fluidui.Rect{X: b.X + b.W - 8 - w, Y: b.Y, W: w + 2, H: b.H}, badge, textSmall, 500, ink)
 		}
+		if terminals {
+			_ = r.DrawIcon(fluidui.Rect{X: b.X + b.W - 8 - w - 17, Y: b.Y + (b.H-13)/2, W: 13, H: 13}, lucide.Terminal, fluidui.IconOptions{Color: t.MutedForeground})
+			w += 22
+		}
 		label(r, fluidui.Rect{X: b.X + 30, Y: b.Y, W: b.W - 44 - w, H: b.H}, name, textBody, 500, t.Foreground)
 	}).Height(px(30)).NoShrink().Fluid()
 }
@@ -306,11 +383,26 @@ func (s *screen) openLocal() {
 	}
 }
 
+// windowButtons is the place of macOS's window buttons. Off the screen, for
+// pictures, the window has no frame and so no buttons; rings stand in for them.
+func (s *screen) windowButtons() el {
+	if runtime.GOOS != "darwin" {
+		return fluidui.FlexRow().ID("window-buttons")
+	}
+	return fluidui.NewCustom(func(r *fluidui.Renderer, b fluidui.Rect) {
+		for i := range 3 {
+			if s.offscreen {
+				r.Border(fluidui.Rect{X: b.X + 7 + float64(i)*23, Y: b.Y + (b.H-14)/2, W: 14, H: 14}, 7, 1, r.Theme.Input)
+			}
+		}
+	}).ID("window-buttons").Width(px(besideButtons() - space2)).Height(px(headerHeight)).NoShrink()
+}
+
 // besideButtons is what a header keeps free for macOS's window buttons when no
 // sidebar is under them.
 func besideButtons() float64 {
 	if runtime.GOOS == "darwin" {
-		return 76
+		return 84 // the last button ends at 79
 	}
 	return space2
 }

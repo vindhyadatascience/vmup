@@ -184,6 +184,16 @@ func section(id, title string, trailing el, rows ...el) el {
 	).ID(id).Gap(6).Fluid()
 }
 
+// formCard is a titled card of fields, whose title and edge are in line with those
+// of a section beside it.
+func formCard(id, title string, gap float64, children ...el) el {
+	return fluidui.FlexColumn(
+		fluidui.FlexRow(fluidui.Text(title).ID(id+"-title").FontSize(textBody).Weight(600)).ID(id+"-head").Align(fluidui.AlignCenter).Height(px(28)).NoShrink(),
+		fluidui.FlexColumn(whole(children)...).ID(id+"-card").Gap(gap).Padding(space4).Fluid().
+			Background(fluidui.Paint{Theme: fluidui.ColorCard}).Border(1, fluidui.Paint{Theme: fluidui.ColorBorder}).Radius(radiusCard),
+	).ID(id).Gap(6).Fluid()
+}
+
 // row is one line of a section.
 func row(id string, children ...el) el {
 	return fluidui.FlexRow(children...).ID(id).Align(fluidui.AlignCenter).Gap(space3).Padding(space2, space3+2).MinHeight(px(44)).Fluid()
@@ -219,6 +229,26 @@ func (s *screen) pair(id string, a, b el) el {
 	}
 	half := func(e el) el { return e.Basis(px(0)).Grow(1).MinWidth(px(0)) }
 	return fluidui.FlexRow(half(a), half(b)).ID(id).Gap(space4).Align(fluidui.AlignStart).Fluid()
+}
+
+// twoColumns puts the parts of a form side by side in a wide window, each as wide
+// as the form is on its own, and otherwise below each other in the same order.
+func (s *screen) twoColumns(id string, left, right []el) []el {
+	if !s.wide() {
+		return append(left, right...)
+	}
+	column := func(id string, children []el) el {
+		return fluidui.FlexColumn(whole(children)...).ID(id).Gap(space5).Basis(px(0)).Grow(1).MinWidth(px(0))
+	}
+	return []el{fluidui.FlexRow(column(id+"-left", left), column(id+"-right", right)).ID(id).Gap(space5).Align(fluidui.AlignStart).Fluid()}
+}
+
+// formColumns is the width of a page made with twoColumns.
+func (s *screen) formColumns() float64 {
+	if s.wide() {
+		return widePage
+	}
+	return formWidth
 }
 
 // empty says why there is nothing here and offers what to do about it.

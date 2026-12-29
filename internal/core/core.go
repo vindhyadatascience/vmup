@@ -93,6 +93,7 @@ type TunnelManager interface {
 	// Refresh picks up tunnels other processes started or stopped.
 	Refresh()
 	StartTunnel(cfg config.Config, pp config.PortPair) error
+	StopTunnel(vmName string, pp config.PortPair)
 	StopAll(vmName string)
 	// ActivePIDsForVM maps "local:remote" to the PID of each live tunnel.
 	ActivePIDsForVM(vmName string) map[string]int

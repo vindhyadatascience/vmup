@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -73,14 +74,36 @@ func (c *Core) StartTunnels(ctx context.Context, name string) ([]TunnelResult, e
 	if err != nil {
 		return nil, err
 	}
+	return c.startTunnels(ctx, cfg, cfg.PortMappings())
+}
+
+// StartTunnel is StartTunnels for only the tunnel from the given local port.
+func (c *Core) StartTunnel(ctx context.Context, name, local string) (TunnelResult, error) {
+	cfg, err := LoadVM(name)
+	if err != nil {
+		return TunnelResult{}, err
+	}
+	for _, pp := range cfg.PortMappings() {
+		if pp.Local == local {
+			results, err := c.startTunnels(ctx, cfg, []config.PortPair{pp})
+			if err != nil {
+				return TunnelResult{}, err
+			}
+			return results[0], nil
+		}
+	}
+	return TunnelResult{}, fmt.Errorf("%s has no tunnel on port %s", name, local)
+}
+
+func (c *Core) startTunnels(ctx context.Context, cfg config.Config, ports []config.PortPair) ([]TunnelResult, error) {
 	status := c.GCloud.InstanceStatus(ctx, cfg)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if status != statusRunning {
-		return nil, &NotRunningError{VM: name, Status: status}
+		return nil, &NotRunningError{VM: cfg.VMName, Status: status}
 	}
-	return c.connect(ctx, cfg)
+	return c.connect(ctx, cfg, ports)
 }
 
 // StopTunnels closes all of the VM's tunnels, whichever process started them.
@@ -92,13 +115,28 @@ func (c *Core) StopTunnels(_ context.Context, name string) error {
 	return nil
 }
 
-// connect waits until the VM accepts SSH connections and opens its tunnels.
-func (c *Core) connect(ctx context.Context, cfg config.Config) ([]TunnelResult, error) {
+// StopTunnel closes the VM's tunnel from the given local port, whichever process
+// started it.
+func (c *Core) StopTunnel(_ context.Context, name, local string) error {
+	if _, err := LoadVM(name); err != nil {
+		return err
+	}
+	c.Tunnels.Refresh()
+	for _, t := range c.VMTunnels(name) {
+		if t.Local == local {
+			c.Tunnels.StopTunnel(name, config.PortPair{Local: t.Local, Remote: t.Remote})
+		}
+	}
+	return nil
+}
+
+// connect waits until the VM accepts SSH connections and opens tunnels to ports.
+func (c *Core) connect(ctx context.Context, cfg config.Config, ports []config.PortPair) ([]TunnelResult, error) {
 	if err := c.waitForSSH(ctx, cfg); err != nil {
 		return nil, err
 	}
 	c.step(cfg.VMName, "SSH is ready.")
-	return c.openTunnels(ctx, cfg)
+	return c.openTunnels(ctx, cfg, ports)
 }
 
 func (c *Core) waitForSSH(ctx context.Context, cfg config.Config) error {
@@ -115,11 +153,11 @@ func (c *Core) waitForSSH(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
-func (c *Core) openTunnels(ctx context.Context, cfg config.Config) ([]TunnelResult, error) {
+func (c *Core) openTunnels(ctx context.Context, cfg config.Config, ports []config.PortPair) ([]TunnelResult, error) {
 	c.step(cfg.VMName, "Starting SSH tunnels...")
 	c.Tunnels.Refresh()
 	var results []TunnelResult
-	for _, pp := range cfg.PortMappings() {
+	for _, pp := range ports {
 		if err := ctx.Err(); err != nil {
 			return results, err
 		}

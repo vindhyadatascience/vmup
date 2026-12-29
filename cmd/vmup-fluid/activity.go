@@ -63,21 +63,7 @@ func (s *screen) activity(in activityInputs) el {
 	var rows []el
 	for _, o := range in.ops {
 		glyph, ink := opGlyph(p, o)
-		detail := clock(o.Started)
-		switch {
-		case o.Progress != nil:
-			detail += fmt.Sprintf(" · %d%%", o.Progress.Percent)
-		case o.Status == desktop.OpRunning:
-			detail += " · running"
-		case o.Status == desktop.OpFailed:
-			detail += " · failed"
-		case o.Status == desktop.OpPartial:
-			detail += " · partly done"
-		case o.Status == desktop.OpCancelled:
-			detail += " · cancelled"
-		default:
-			detail += " · " + took(o)
-		}
+		detail := opDetail(o)
 		rows = append(rows, tile(fmt.Sprint("op-", o.ID), o.Title+", "+detail, o.ID == in.shown, func() { s.op[in.vm] = o.ID; s.render() },
 			func(r *fluidui.Renderer, b fluidui.Rect, t fluidui.Theme) {
 				_ = r.DrawIcon(fluidui.Rect{X: b.X + 8, Y: b.Y + 6, W: 16, H: 16}, glyph, fluidui.IconOptions{Color: ink})
@@ -156,6 +142,24 @@ func (s *screen) opLog(o desktop.Op, lines string) el {
 	).ID("log-scroll").Fluid().Grow(1).Basis(px(0)).MinHeight(px(80)).
 		Background(fluidui.Paint{Theme: fluidui.ColorCard}).Border(1, fluidui.Paint{Theme: fluidui.ColorBorder}).Radius(radiusCard))
 	return fluidui.FlexColumn(parts...).ID("log").Gap(space3).Grow(1).Basis(px(0)).MinWidth(px(0)).MinHeight(px(0)).Fluid().Padding(space4, space5, space5, space5)
+}
+
+// opDetail is when an operation started and how it is or went.
+func opDetail(o desktop.Op) string {
+	how := "done in " + took(o)
+	switch {
+	case o.Progress != nil:
+		how = fmt.Sprintf("running, %d%%", o.Progress.Percent)
+	case o.Status == desktop.OpRunning:
+		how = "running"
+	case o.Status == desktop.OpFailed:
+		how = "failed"
+	case o.Status == desktop.OpPartial:
+		how = "partly done"
+	case o.Status == desktop.OpCancelled:
+		how = "cancelled"
+	}
+	return clock(o.Started) + " · " + how
 }
 
 func clock(ms int64) string { return time.UnixMilli(ms).Format("15:04") }

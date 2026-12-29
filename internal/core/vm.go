@@ -418,7 +418,7 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 		c.emit(Warning{VM: name, Text: fmt.Sprintf("SSH readiness check failed: %v", ssh.Err)})
 		c.step(name, "Attempting tunnels anyway...")
 	}
-	res.Tunnels, err = c.openTunnels(ctx, cfg)
+	res.Tunnels, err = c.openTunnels(ctx, cfg, cfg.PortMappings())
 	return res, err
 }
 
@@ -462,7 +462,7 @@ func (c *Core) StartVM(ctx context.Context, name string) (StartResult, error) {
 		}
 		c.step(name, "Instance started.")
 	}
-	res.Tunnels, err = c.connect(ctx, cfg)
+	res.Tunnels, err = c.connect(ctx, cfg, cfg.PortMappings())
 	return res, err
 }
 

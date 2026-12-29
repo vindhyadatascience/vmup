@@ -182,6 +182,7 @@ type formInputs struct {
 	region, arch    string
 	machine         string
 	dark, compact   bool
+	wide            bool
 	noImages, typed bool
 }
 
@@ -194,7 +195,7 @@ func (s *screen) renderForm() {
 		return
 	}
 	in := formInputs{form: f, ready: f.ready, machine: f.machine.Get(), image: f.image.Get(), images: len(f.allImages()), zones: len(f.zones), region: f.region.Get(),
-		arch: f.chosenImage().Arch, dark: s.palette().dark, compact: s.compact(), noImages: f.images == nil, typed: f.zones != nil && len(f.zones) == 0}
+		arch: f.chosenImage().Arch, dark: s.palette().dark, compact: s.compact(), wide: s.wide(), noImages: f.images == nil, typed: f.zones != nil && len(f.zones) == 0}
 	if f.machines != nil {
 		in.machines = 1 + len(f.machines.Types)
 	}
@@ -222,13 +223,7 @@ func (s *screen) formPage(f *vmForm) el {
 	}
 	input := func(p *fluidui.Property[string]) el { return fluidui.Input().BindValue(p) }
 	changed := func(string) { s.post(func() { s.lookUp(f); s.render() }) }
-	group := func(id, title string, rows ...el) el {
-		return fluidui.FlexColumn(
-			fluidui.Text(title).ID(id+"-title").FontSize(textBody).Weight(600),
-			fluidui.FlexColumn(whole(rows)...).ID(id+"-card").Gap(space4).Padding(space4).Fluid().
-				Background(fluidui.Paint{Theme: fluidui.ColorCard}).Border(1, fluidui.Paint{Theme: fluidui.ColorBorder}).Radius(radiusCard),
-		).ID(id).Gap(space2).Fluid()
-	}
+	group := func(id, title string, rows ...el) el { return formCard(id, title, space4, rows...) }
 
 	machine := s.machineField(f)
 	size := s.pair("form-size", machine, field("form-disk", "Boot disk (GB)", "For the system. It is deleted along with the VM.", input(f.disk)))
@@ -245,8 +240,9 @@ func (s *screen) formPage(f *vmForm) el {
 			fact("form-fixed-zone", "Zone", text("form-fixed-zone-value", f.saved.Zone).Truncate()),
 			fact("form-fixed-project", "Project", text("form-fixed-project-value", f.saved.Project).Truncate()),
 		)
-		return scrollRegion("page", formWidth, problem, group("form-machine", "Machine", size), access, fixed,
-			small("form-fixed-why", "These cannot change: that would need a new VM."))
+		return scrollRegion("page", s.formColumns(), append([]el{problem}, s.twoColumns("form-columns",
+			[]el{group("form-machine", "Machine", size), access},
+			[]el{fixed, small("form-fixed-why", "These cannot change: that would need a new VM.")})...)...)
 	}
 
 	basics := group("form-basics", "Name and place",
@@ -255,7 +251,8 @@ func (s *screen) formPage(f *vmForm) el {
 			field("form-project", "Project ID", "The Google Cloud project to create it in.", input(f.project).OnCommit(changed))),
 		s.placeFields(f, changed),
 	)
-	return scrollRegion("page", formWidth, problem, basics, group("form-machine", "Machine", s.imageField(f), size), access)
+	return scrollRegion("page", s.formColumns(), append([]el{problem}, s.twoColumns("form-columns",
+		[]el{basics, group("form-machine", "Machine", s.imageField(f), size)}, []el{access})...)...)
 }
 
 func (s *screen) placeFields(f *vmForm, changed func(string)) el {

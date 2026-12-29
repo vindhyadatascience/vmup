@@ -37,10 +37,12 @@ const (
 	headerHeight  = 52.0
 	stripHeight   = 36.0
 	sidebarWidth  = 236.0
-	sidebarNarrow = 204.0
+	sidebarNarrow = 208.0
 	pageWidth     = 920.0  // the widest a page's content gets
 	widePage      = 1320.0 // the same where there are three columns
 	formWidth     = 640.0
+	bannerHeight  = 44.0
+	terminalFrom  = 300.0 // the least height that is worth a terminal below the overview
 
 	// Widths of the window at which the layout changes.
 	compactBelow = 900

@@ -574,6 +574,12 @@ func (t *tunnels) owner(local string) string {
 	return ""
 }
 
+func (t *tunnels) StopTunnel(vm string, pp config.PortPair) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.up[vm], pp.Local+":"+pp.Remote)
+}
+
 func (t *tunnels) StopAll(vm string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

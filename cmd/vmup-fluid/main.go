@@ -123,6 +123,7 @@ func run() error {
 		// Far past any display, for automation: it is not in anyone's way, and is
 		// drawn even while the screen is locked. macOS moves a window with a frame
 		// back onto the screen.
+		s.offscreen = true
 		options.Frameless, options.ShowInactive = true, true
 		options.InitialPosition, options.X, options.Y = application.WindowXY, -32000, -32000
 	}

@@ -417,6 +417,25 @@ func (m *Manager) StopAll(vmName string) {
 	killByName(vmName)
 }
 
+// StopTunnel closes one of the VM's tunnels, whichever process opened it.
+func (m *Manager) StopTunnel(vmName string, pp config.PortPair) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refreshLocked()
+	key := pp.Local + ":" + pp.Remote
+	proc, ok := m.processes[vmName][key]
+	if !ok {
+		return
+	}
+	_ = killProcessTree(proc)
+	m.removeStalePID(vmName, key, proc.Pid)
+	delete(m.foreign, proc.Pid)
+	delete(m.processes[vmName], key)
+	if len(m.processes[vmName]) == 0 {
+		delete(m.processes, vmName)
+	}
+}
+
 func (m *Manager) ActivePIDsForVM(vmName string) map[string]int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

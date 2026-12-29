@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,14 +39,18 @@ func (s *screen) actions() []action {
 		if run {
 			for _, p := range vm.Ports {
 				if p.URL != "" {
-					add("Open localhost:"+p.Local+" in the browser", "", lucide.ExternalLink, false, func() {
+					add("Browse localhost:"+p.Local, "", lucide.ExternalLink, false, func() {
 						s.do("Could not open the browser", func() error { return s.svc.OpenTunnel(name, p.Local) })
 					})
 				}
 			}
 			add("New terminal", keys("T"), lucide.SquareTerminal, false, func() { s.openTerminal(name) })
-			add("Open tunnels", "", lucide.Plug, busy, func() {
+			up := tunnelsUp(vm)
+			add("Open all tunnels", "", lucide.Plug, busy || up == len(vm.Ports), func() {
 				s.start("Could not open the tunnels", func() (int, error) { return s.svc.StartTunnels(name) })
+			})
+			add("Close all tunnels", "", lucide.Unplug, busy || up == 0, func() {
+				s.start("Could not close the tunnels", func() (int, error) { return s.svc.StopTunnels(name) })
 			})
 			add("Copy files", "", lucide.FolderOpen, false, func() { s.go_(place{pageMachine, name, tabFiles}) })
 			add("Stop…", "", lucide.Square, busy, func() { s.start("Could not stop "+name, func() (int, error) { return s.svc.StopVM(name) }) })
@@ -57,7 +62,7 @@ func (s *screen) actions() []action {
 		add("Edit…", "", lucide.Pencil, busy, func() { s.openForm(name) })
 		add("Destroy…", "", lucide.Trash, busy, func() { s.start("Could not destroy "+name, func() (int, error) { return s.svc.DestroyVM(name) }) })
 	}
-	for i, vm := range s.state.VMs {
+	for i, vm := range s.machines() {
 		shortcut := ""
 		if i < 9 {
 			shortcut = keys(strconv.Itoa(i + 1))
@@ -105,8 +110,22 @@ func (s *screen) openPalette() {
 		items = append(items, fluidui.CommandItem{ID: id, Text: a.name, Value: a.name + " " + id, Group: a.group, Shortcut: a.shortcut,
 			Icons: fluidui.IconSlots{Leading: a.icon}, Keywords: strings.Fields(a.group + " " + a.words)})
 	}
+	group := func(id string) string {
+		i, _ := strconv.Atoi(strings.TrimPrefix(id, "do-"))
+		return all[i].group
+	}
+	height := func(ids []string) float64 { return paletteInput + paletteList(ids, group) }
+	var ids []string
+	for _, item := range items {
+		ids = append(ids, item.ID)
+	}
 	s.showDialog(fluidui.Dialog(fluidui.NewCommand(fluidui.CommandProps{
 		Options: fluidui.CommandOptions{Items: items, Groups: groups, Placeholder: "Search VMs and commands", EmptyText: "Nothing is called that.", Loop: true},
+		OnChange: func(st fluidui.CommandState) {
+			if w, ok := s.ui.Lookup("palette"); ok && w.Flex != nil {
+				w.Flex.Height = px(height(st.VisibleIDs))
+			}
+		},
 		OnSelect: func(sel fluidui.CommandSelection) {
 			i, err := strconv.Atoi(strings.TrimPrefix(sel.ID, "do-"))
 			if err != nil || i >= len(all) {
@@ -114,8 +133,41 @@ func (s *screen) openPalette() {
 			}
 			s.post(func() { s.closeDialog(); all[i].do() })
 		},
-	}).ID("palette").Fluid().Height(px(336))).AccessibleName("Search or run a command").HideClose().Width(px(540)))
+	}).ID("palette").Fluid().Height(px(height(ids)))).AccessibleName("Search or run a command").HideClose().Width(px(540)))
 	s.ui.FocusWidget("palette::input")
+}
+
+// The toolkit's sizes in a command palette, whose list is at most paletteMost high.
+const (
+	paletteInput = 36.0
+	paletteMost  = 300.0
+	paletteTitle = 28.0
+	paletteItem  = 32.0
+	paletteGap   = 4.0 // above and below a group
+)
+
+// paletteList is how high to make the palette's list of the given actions. One that
+// does not fit is cut off in the middle of an action, which shows that there is
+// more. Otherwise a group's title could be the last thing in sight, with
+// nothing under it.
+func paletteList(ids []string, group func(id string) string) float64 {
+	y, cut, last := 0.0, paletteMost, ""
+	for i, id := range ids {
+		if g := group(id); i == 0 || g != last {
+			if i > 0 {
+				y += paletteGap
+			}
+			y, last = y+paletteGap+paletteTitle, g
+		}
+		if middle := y + paletteItem/2 + 2; middle <= paletteMost {
+			cut = middle
+		}
+		y += paletteItem
+	}
+	if y+paletteGap <= paletteMost {
+		return paletteMost
+	}
+	return cut
 }
 
 // shortcuts is what the keyboard can do, for the list of it.
@@ -174,7 +226,7 @@ func (s *screen) shortcut(key fluidui.Key, m fluidui.Modifiers) bool {
 			s.openTerminal(s.at.vm)
 		}
 	case "w":
-		if id := s.at.term(); id != 0 {
+		if id := s.typing(); id != 0 {
 			s.svc.CloseTerminal(id)
 			return true
 		}
@@ -190,9 +242,23 @@ func (s *screen) shortcut(key fluidui.Key, m fluidui.Modifiers) bool {
 		if err != nil || n < 1 || n > len(s.state.VMs) {
 			return false
 		}
-		s.go_(place{page: pageMachine, vm: s.state.VMs[n-1].Name})
+		s.go_(place{page: pageMachine, vm: s.machines()[n-1].Name})
 	}
 	return true
+}
+
+// typing is the terminal that the keyboard is for: the one of the tab, or the one
+// below the overview if it has the focus.
+func (s *screen) typing() int {
+	if id := s.at.term(); id != 0 {
+		return id
+	}
+	for _, id := range s.shown() {
+		if s.ui.Focused() == fmt.Sprint("term-", id) {
+			return id
+		}
+	}
+	return 0
 }
 
 // nextTab goes to the tab by places further, around the end.
