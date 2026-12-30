@@ -16,6 +16,7 @@ version: '3'
 #                        other states
 #   wails3 task shot     draw the first frame to OUT=shot.png and quit
 #   wails3 task cross    build for macOS, Windows and Linux with CGO_ENABLED=0
+#   wails3 task icons    render the icons again after changing build/appicon.svg
 #
 # VERSION=1.2.3 sets the version, which is otherwise taken from git. GOOS and GOARCH
 # build for another system. Only macOS needs a C compiler, and a Mac.
@@ -121,3 +122,9 @@ tasks:
           go build -trimpath -buildvcs=false -tags "production,purego{{if eq (splitList "/" .ITEM | first) "linux"}},desktop{{end}}"
           -ldflags "-s -w -X main.version={{.VERSION}}{{if eq (splitList "/" .ITEM | first) "windows"}} -H windowsgui{{end}}"
           -o "{{.BIN_DIR}}/{{.APP_NAME}}-{{splitList "/" .ITEM | first}}-{{splitList "/" .ITEM | last}}{{if eq (splitList "/" .ITEM | first) "windows"}}.exe{{end}}" .
+
+  icons:
+    summary: Renders the icons from build/appicon.svg (needs rsvg-convert)
+    cmds:
+      - rsvg-convert -w 1024 build/appicon.svg -o build/appicon.png
+      - wails3 generate icons -input build/appicon.png -macfilename build/darwin/icons.icns -windowsfilename build/windows/icon.ico
