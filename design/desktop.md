@@ -456,8 +456,11 @@ the standard one closes the window with ⌘W, also when a terminal is meant.
 
 What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 
-- `UI.Post` does not draw. Follow it with `Invalidate`, and return true from `Update` after
-  scrolling.
+- `UI.Post` draws the window by itself: a terminal written to in a post was on the screen
+  each time, in v3.2.0 and in v3.3.0-nightly.20261229. The spike had it otherwise, and
+  `post` still calls `Invalidate`. Return true from `Update` after scrolling.
+- A view with an `Update` is looked at 60 times a second unless its `NextUpdate` returns less
+  than 0. The toolkit documents this, so it was not reported.
 - Only the renderer can measure text. Names are measured in the first paint, kept, and the
   strip and page are then rebuilt once.
 - A click is lost if its widget is replaced, or moves, between press and release, and
@@ -484,6 +487,11 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - The selection in a field can be set only after the frame that gave it its text.
 - A scroll area built anew starts at its top, and a layout may move it and report that as
   scrolling. `followLog` sets the log's place after the layout.
+- The terminal wraps its answer to `CSI ? 4 m` in a DCS, which vim takes for typed keys.
+  `fixReply` unwraps it.
+- The terminal does not fit its columns and rows to its bounds, and has no keys to copy and
+  paste. `fit` and `clipboardKey` do that.
+- `BindOptions` does not work on a `ToggleGroup` or a `RadioGroup`.
 - The terminal has no public way to read its text, only to copy a selection. `termglass.go`
   selects by sending it pointer events, with a clipboard of its own for the moment, and so
   finds text and opens links. While it does that the program's mouse modes are off and what
@@ -502,6 +510,17 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
   through its session, without modifiers, and `Context` is called on each frame.
 - On Windows the toolkit gives no text for Alt with a letter, so programs do not get it.
 - A toaster shows three toasts and makes the others wait, also behind those that stay.
+
+Reported to Wails on 2026-12-30, all still so in v3.3.0-nightly.20261229. When one is fixed
+in the version we use, its workaround can go:
+
+| What | Where | Our workaround |
+|---|---|---|
+| The reply to `CSI ? 4 m` is wrapped in a DCS | [issue 6927](https://github.com/wailsapp/wails/issues/6927) | `fixReply` |
+| A click is lost if its widget is replaced during the press | [issue 6928](https://github.com/wailsapp/wails/issues/6928) | `watchPresses`, still needed for a widget that moves |
+| The terminal does not fit its bounds | [discussion 6929](https://github.com/wailsapp/wails/discussions/6929) | `fit` |
+| The terminal has no keys to copy and paste | [discussion 6929](https://github.com/wailsapp/wails/discussions/6929) | `clipboardKey` |
+| No `BindOptions` for a `ToggleGroup` or `RadioGroup` | [discussion 6930](https://github.com/wailsapp/wails/discussions/6930) | none now; the spike used a `Select` |
 
 ## Not done yet
 

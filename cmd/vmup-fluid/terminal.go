@@ -360,7 +360,8 @@ func (v *termView) output(out pty.Output) (instead pty.Output) {
 
 // fit sizes each terminal to fill its place, and tells its program. It runs
 // on the UI goroutine before each frame and reports whether it changed
-// anything.
+// anything. The toolkit's terminal does not do it:
+// https://github.com/wailsapp/wails/discussions/6929
 func (s *screen) fit() bool {
 	changed := false
 	cellW, lineH := cellWidth, lineHeight
@@ -389,7 +390,8 @@ func (s *screen) fit() bool {
 
 // clipboardKey copies and pastes, which the toolkit's terminal leaves to the
 // application: Cmd-C and Cmd-V on macOS, Ctrl-Shift-C and Ctrl-Shift-V
-// elsewhere, where Ctrl-C has to reach the program.
+// elsewhere, where Ctrl-C has to reach the program. Suggested to the toolkit:
+// https://github.com/wailsapp/wails/discussions/6929
 func (s *screen) clipboardKey(v *termView, key fluidui.Key, mods fluidui.Modifiers) bool {
 	shortcut := mods.Meta && !mods.Control && !mods.Alt
 	if runtime.GOOS != "darwin" {
@@ -417,6 +419,7 @@ func (s *screen) clipboardKey(v *termView, key fluidui.Key, mods fluidui.Modifie
 // XTQMODKEYS, CSI ? 4 m, with the report wrapped in a DCS: ESC P 1 $ r
 // CSI > 4 ; 2 m ESC \. xterm sends the CSI alone, which is what vim expects:
 // vim takes what it cannot parse for typed keys, and asks again and again.
+// Reported: https://github.com/wailsapp/wails/issues/6927
 func fixReply(text string) string {
 	inner, ok := strings.CutPrefix(text, "\x1bP1$r\x1b[>4")
 	if !ok {

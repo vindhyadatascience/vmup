@@ -62,6 +62,7 @@ func (s *screen) region(id string, inputs any, build func() el) {
 // watchPresses has every control below the widget root say when it is pressed and
 // let go, because render waits for the end of a click. The toolkit has no way to
 // ask. Fields are left out: it does not tell them when a selection ends.
+// Reported: https://github.com/wailsapp/wails/issues/6928
 func (s *screen) watchPresses(root string) {
 	below := map[string]bool{root: true}
 	for _, info := range s.ui.Inspect() { // parents come first

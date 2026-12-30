@@ -149,8 +149,8 @@ func (s *screen) attach(v *window.View, theme string) {
 }
 
 // post runs fn on the UI goroutine, once there is one, and paints the window
-// after it: a widget changed from outside the toolkit's own events, such as a
-// terminal written to, is not painted until something else asks for it.
+// after it. The toolkit's Post paints too (seen in Wails v3.2.0), so Invalidate
+// is only to be sure.
 func (s *screen) post(fn func()) {
 	s.mu.Lock()
 	v := s.view
