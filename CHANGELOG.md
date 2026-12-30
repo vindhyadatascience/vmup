@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Making a VM's boot disk larger keeps the VM. The disk grows in place, and so
+  does the filesystem on it if the VM is running; otherwise it should grow when
+  the VM next starts. Before, this edit could destroy the VM with everything on
+  its boot disk and create it anew, and the terminal interface did not say so.
+- The terminal interface lists what an edit changes before you confirm it, and
+  asks explicitly if it would destroy and recreate the VM, as making the boot
+  disk smaller does.
+- Terraform stops with an error if an update would replace a VM and you were not
+  asked about that.
+
 ## [1.10.2] - 2026-12-24
 
 ### Fixed

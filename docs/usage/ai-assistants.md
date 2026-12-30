@@ -57,7 +57,7 @@ come back with a dry run, and the VM should still be there.
   one, and has to call the tool again with `confirm: true`. It is told to ask you before it
   does.
 - **Recreating a VM** takes a second switch, `allow_recreate`, because it loses the boot
-  disk.
+  disk. Making the boot disk larger does not recreate the VM; making it smaller does.
 - **No dry run** for starting and stopping a single VM, opening and closing tunnels,
   attaching, detaching and importing disks, and copying files. Copying overwrites files
   that are already there.

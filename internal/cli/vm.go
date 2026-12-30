@@ -136,7 +136,8 @@ func vmCreate(_ *app, fs *flag.FlagSet) runFunc {
 		// ApplyVM would update a VM another vmup creates in the meantime.
 		confirm, appeared := c.Confirm, false
 		c.Confirm = func(q core.Question) bool {
-			if appeared = q.Action == core.ActionUpdate && !resume; appeared {
+			// Creating a VM never replaces one, --yes or not.
+			if appeared = q.Action == core.ActionUpdate && (!resume || q.Plan.Replaces()); appeared {
 				return false
 			}
 			return confirm(q)

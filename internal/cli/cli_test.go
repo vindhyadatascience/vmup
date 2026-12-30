@@ -32,6 +32,7 @@ type fakeGCloud struct {
 	own, standard   []core.Image
 	copied          core.TransferSpec
 	failFormat      bool
+	unlisted        string // a VM that is there but not in Instances
 	calls           []string
 }
 
@@ -71,7 +72,9 @@ func (g *fakeGCloud) WaitForSSH(context.Context, config.Config, time.Duration, f
 func (g *fakeGCloud) Instances(context.Context, string) (map[string]gcloud.InstanceInfo, error) {
 	out := map[string]gcloud.InstanceInfo{}
 	for name, s := range g.status {
-		out[name] = gcloud.InstanceInfo{Status: s}
+		if name != g.unlisted {
+			out[name] = gcloud.InstanceInfo{Status: s}
+		}
 	}
 	return out, nil
 }
@@ -83,6 +86,12 @@ func (g *fakeGCloud) Disk(_ context.Context, cfg config.DiskConfig) (gcloud.Disk
 		return d, nil
 	}
 	return gcloud.DiskInfo{}, gcloud.ErrDiskNotFound
+}
+func (g *fakeGCloud) BootDisk(_ context.Context, vm config.Config) (string, int, error) {
+	if g.status[vm.VMName] == "" {
+		return "", 0, gcloud.ErrInstanceNotFound
+	}
+	return "boot", 20, nil
 }
 func (g *fakeGCloud) AttachDisk(_ context.Context, vm config.Config, disk, mode string) error {
 	g.calls = append(g.calls, "attach "+disk+" "+vm.VMName+" "+mode)
@@ -418,6 +427,10 @@ func TestVMCreate(t *testing.T) {
 	// The instance is not there, so an earlier attempt must have failed.
 	delete(e.g.status, "x")
 	e.want(exitOK, append(create, "-y")...)
+
+	// Creating a VM again never replaces one that turns out to be there.
+	e.g.status["x"], e.g.unlisted = "RUNNING", "x"
+	e.wantError(exitError, "exists", append(create, "-y", "--boot-disk-size", "10")...)
 
 	e.g.own = []core.Image{{Project: "mine", Name: "first"}}
 	e.want(exitOK, "vm", "create", "y", "-y")

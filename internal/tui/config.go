@@ -406,7 +406,7 @@ func (m *configModel) buildForm() *huh.Form {
 					Value(&m.cfg.MachineType),
 				huh.NewInput().
 					Title("Boot Disk Size (GB)").
-					Description("OS and system files — destroyed with the VM").
+					Description("Grows in place; a smaller size would destroy and recreate the VM").
 					Value(&m.cfg.BootDiskSize),
 				huh.NewInput().
 					Title("Port Mapping").

@@ -18,3 +18,9 @@ var DiskTF string
 //
 //go:embed disk_deletable.tf
 var DiskDeletableTF string
+
+// KeepVMTF makes terraform fail rather than destroy the VM in MainTF. It has to
+// be in a file whose name ends in _override.tf.
+//
+//go:embed keep_vm_override.tf
+var KeepVMTF string

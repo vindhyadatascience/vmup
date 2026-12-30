@@ -30,6 +30,9 @@ type fakeGCloud struct {
 	sshErr                 error
 	calls                  []string
 
+	boot    map[string]int // size of the boot disk by VM; 20 if not in it
+	bootErr error          // from BootDisk
+
 	diskErr error  // from Disk
 	blank   bool   // disks have no filesystem
 	fsErr   error  // from HasFilesystem
@@ -77,12 +80,34 @@ func (g *fakeGCloud) Instances(_ context.Context, project string) (map[string]gc
 func (g *fakeGCloud) Disks(context.Context, string) (map[string]gcloud.DiskInfo, error) {
 	return g.disks, nil
 }
+func (g *fakeGCloud) BootDisk(_ context.Context, vm config.Config) (string, int, error) {
+	if g.bootErr != nil {
+		return "", 0, g.bootErr
+	}
+	if size := g.boot[vm.VMName]; size != 0 {
+		return vm.VMName + "-boot", size, nil
+	}
+	return vm.VMName + "-boot", 20, nil
+}
+func (g *fakeGCloud) GrowDisk(_ context.Context, vm config.Config, disk string, sizeGB int) error {
+	if err := g.do("grow %s %d", disk, sizeGB); err != nil {
+		return err
+	}
+	g.boot = map[string]int{vm.VMName: sizeGB}
+	return nil
+}
+func (g *fakeGCloud) GrowRootFilesystem(_ context.Context, vm config.Config) error {
+	return g.do("growfs %s", vm.VMName)
+}
 func (g *fakeGCloud) HourlyRate(context.Context, config.Config) float64 { return 0.25 }
 
 type fakeTerraform struct {
 	calls   []string
 	fail    string // the step that fails
 	onApply func()
+
+	failWith  error // instead of "boom"
+	onDestroy func()
 }
 
 func (t *fakeTerraform) InstalledPath() string { return "" }
@@ -104,6 +129,12 @@ func (w *fakeWorkspace) step(s string) error {
 	_, _ = io.WriteString(w.out, "tf "+s+"\n")
 	if s == "apply" && w.t.onApply != nil {
 		w.t.onApply()
+	}
+	if s == "destroy" && w.t.onDestroy != nil {
+		w.t.onDestroy()
+	}
+	if w.t.fail == s && w.t.failWith != nil {
+		return w.t.failWith
 	}
 	if w.t.fail == s {
 		return errors.New("boom")
@@ -362,6 +393,167 @@ func TestUpdate(t *testing.T) {
 	if plan, _ = e.PlanVM(bg, cfg); !plan.Replaces() {
 		t.Error("a new zone should replace the VM")
 	}
+}
+
+// kept reports whether terraform is told not to destroy the VM.
+func kept(name string) bool {
+	_, err := os.Stat(filepath.Join(config.ProjectDir(name), keepVMFile))
+	return err == nil
+}
+
+func TestGrowBootDisk(t *testing.T) {
+	e := setup(t)
+	addVM(t, testConfig("a"))
+	e.g.status["a"] = "RUNNING"
+	cfg := testConfig("a")
+	cfg.BootDiskSize = "50"
+
+	var asked Question
+	e.Confirm = func(q Question) bool { asked = q; return true }
+	guarded := false
+	e.tf.onApply = func() {
+		guarded = kept("a")
+		// The size has to be right before terraform looks.
+		wantEqual(t, "gcloud before terraform", e.g.calls, []string{"grow a-boot 50"})
+	}
+	_, err := e.ApplyVM(bg, cfg)
+	noErr(t, err)
+	if asked.Plan.Replaces() || strings.Contains(asked.Text, "destroy") {
+		t.Errorf("asked %q about %+v", asked.Text, asked.Plan)
+	}
+	wantEqual(t, "changes", asked.Plan.Changes, []Change{{Field: "boot disk size", From: "20", To: "50"}})
+	wantEqual(t, "gcloud", e.g.calls, []string{"grow a-boot 50", "ssh a", "growfs a"})
+	if !guarded || kept("a") {
+		t.Errorf("terraform was kept from destroying the VM: %v during the update, %v after it", guarded, kept("a"))
+	}
+	saved, _ := LoadVM("a")
+	wantEqual(t, "saved size", saved.BootDiskSize, "50")
+
+	// A filesystem that did not grow is no reason to fail.
+	e.tf.onApply = nil
+	e.g.failOn, cfg.BootDiskSize = "growfs a", "60"
+	_, err = e.ApplyVM(bg, cfg)
+	noErr(t, err)
+	if !slices.Contains(e.log, growsAtStart) {
+		t.Errorf("log %q", e.log)
+	}
+
+	// Terraform must not get to replace the VM because the disk did not grow.
+	e.tf.calls = nil
+	e.g.failOn, cfg.BootDiskSize = "grow a-boot 70", "70"
+	if _, err = e.ApplyVM(bg, cfg); err == nil || len(e.tf.calls) != 0 {
+		t.Errorf("error %v, terraform %q", err, e.tf.calls)
+	}
+	if saved, _ := LoadVM("a"); saved.BootDiskSize != "60" {
+		t.Errorf("saved %s GB", saved.BootDiskSize)
+	}
+}
+
+func TestShrinkBootDisk(t *testing.T) {
+	e := setup(t)
+	addVM(t, testConfig("a"))
+	cfg := testConfig("a")
+	cfg.BootDiskSize = "10"
+	var asked Question
+	e.Confirm = func(q Question) bool { asked = q; return false }
+	_, err := e.ApplyVM(bg, cfg)
+	wantAs[*DeclinedError](t, err)
+	if !asked.Plan.Replaces() || !strings.Contains(asked.Text, "destroy and recreate") || len(e.tf.calls) != 0 {
+		t.Errorf("asked %q, terraform %q", asked.Text, e.tf.calls)
+	}
+
+	e.Confirm = func(Question) bool { return true }
+	e.tf.onApply = func() {
+		if kept("a") {
+			t.Error("terraform may not do what the user agreed to")
+		}
+	}
+	_, err = e.ApplyVM(bg, cfg)
+	noErr(t, err)
+	wantEqual(t, "gcloud", e.g.calls, []string(nil))
+
+	for _, bad := range []string{"big", "0", "-5", "20.5"} {
+		cfg.BootDiskSize = bad
+		_, err := e.PlanVM(bg, cfg)
+		wantAs[*InvalidConfigError](t, err)
+	}
+}
+
+// What counts is the size the disk has, not the one vmup saved.
+func TestBootDiskChangedElsewhere(t *testing.T) {
+	e := setup(t)
+	addVM(t, testConfig("a"))
+	e.g.boot = map[string]int{"a": 100}
+
+	// Nobody asked for the disk to change.
+	cfg := testConfig("a")
+	cfg.MachineType = "e2-medium"
+	plan, err := e.PlanVM(bg, cfg)
+	noErr(t, err)
+	wantEqual(t, "changes", plan.Changes, []Change{{Field: "machine type", From: "e2-small", To: "e2-medium"}})
+	res, err := e.ApplyVM(bg, cfg)
+	noErr(t, err)
+	wantEqual(t, "size", res.Config.BootDiskSize, "100")
+
+	// More than what was saved, less than there is.
+	addVM(t, testConfig("a"))
+	cfg.BootDiskSize = "50"
+	plan, err = e.PlanVM(bg, cfg)
+	noErr(t, err)
+	if !plan.Replaces() {
+		t.Errorf("plan %+v", plan)
+	}
+
+	// Not known when the user is asked, and then not what the user agreed to.
+	e.g.bootErr = errors.New("offline")
+	e.Confirm = func(q Question) bool {
+		if q.Plan.Replaces() {
+			t.Errorf("plan %+v", q.Plan)
+		}
+		e.g.bootErr = nil
+		return true
+	}
+	e.tf.calls = nil
+	if _, err = e.ApplyVM(bg, cfg); err == nil || !strings.Contains(err.Error(), "try again") {
+		t.Errorf("error %v", err)
+	}
+	// Still not known.
+	e.g.bootErr = errors.New("offline")
+	e.Confirm = func(Question) bool { return true }
+	if _, err = e.ApplyVM(bg, cfg); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Errorf("error %v", err)
+	}
+	wantEqual(t, "terraform", e.tf.calls, []string(nil))
+
+	// There is nothing to replace if the VM is gone.
+	e.g.bootErr = gcloud.ErrInstanceNotFound
+	cfg.BootDiskSize, cfg.Zone = "10", "us-central1-b"
+	plan, err = e.PlanVM(bg, cfg)
+	noErr(t, err)
+	if plan.Replaces() || len(plan.Changes) != 3 {
+		t.Errorf("plan %+v", plan)
+	}
+}
+
+func TestTerraformKeptFromReplacing(t *testing.T) {
+	e := setup(t)
+	addVM(t, testConfig("a"))
+	e.tf.fail, e.tf.failWith = "apply", errors.New("Resource has lifecycle.prevent_destroy set")
+	_, err := e.ApplyVM(bg, testConfig("a"))
+	wantAs[*TerraformError](t, err)
+	if !strings.Contains(err.Error(), "the VM is kept") {
+		t.Errorf("error %v", err)
+	}
+
+	// Left by a vmup that was killed.
+	e.tf.fail = ""
+	noErr(t, os.WriteFile(filepath.Join(config.ProjectDir("a"), keepVMFile), nil, 0o644))
+	e.tf.onDestroy = func() {
+		if kept("a") {
+			t.Error("the VM cannot be destroyed")
+		}
+	}
+	noErr(t, e.DestroyVM(bg, "a"))
 }
 
 // A new VM follows the setting, an existing one keeps what it was made with.

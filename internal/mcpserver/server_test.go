@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,14 @@ func (g *fakeGCloud) Disks(context.Context, string) (map[string]gcloud.DiskInfo,
 func (g *fakeGCloud) Disk(context.Context, config.DiskConfig) (gcloud.DiskInfo, error) {
 	return gcloud.DiskInfo{Status: "READY", SizeGB: "50", DiskType: "pd-ssd", Users: g.diskUsers}, nil
 }
+func (g *fakeGCloud) BootDisk(context.Context, config.Config) (string, int, error) {
+	return "boot", 20, nil
+}
+func (g *fakeGCloud) GrowDisk(_ context.Context, _ config.Config, disk string, sizeGB int) error {
+	g.call(fmt.Sprintf("grow %s %d", disk, sizeGB))
+	return nil
+}
+func (g *fakeGCloud) GrowRootFilesystem(context.Context, config.Config) error { return nil }
 func (g *fakeGCloud) Copy(_ context.Context, _ config.Config, _ core.TransferSpec, out io.Writer) error {
 	g.call("copy")
 	_, _ = io.WriteString(out, "No such file\n")
@@ -393,11 +402,25 @@ func TestUpdate(t *testing.T) {
 		t.Errorf("dry run = %v", out)
 	}
 	e.refuses("vm_update", object{"name": "box", "machine_type": "e2-medium"})
+	// Shrinking the boot disk is such a change, growing it is not.
+	disk := object{"name": "box", "boot_disk_gb": 10, "confirm": true}
+	if out := e.refuses("vm_update", disk); out["plan"].(object)["may_recreate_vm"] != true {
+		t.Errorf("dry run = %v", out)
+	}
+	disk = object{"name": "box", "boot_disk_gb": 50}
+	if out := e.refuses("vm_update", disk); out["plan"].(object)["may_recreate_vm"] != nil {
+		t.Errorf("dry run = %v", out)
+	}
 	e.call("vm_update", object{"name": "box", "machine_type": "e2-medium", "port_mapping": "none", "confirm": true})
 	e.wantRan("init", "apply")
 	cfg, _ := core.LoadVM("box")
 	if cfg.MachineType != "e2-medium" || cfg.PortMapping != "" || cfg.Zone != "us-central1-a" || cfg.Password != password {
 		t.Errorf("config = %+v", cfg)
+	}
+	disk["confirm"] = true
+	e.call("vm_update", disk)
+	if !slices.Contains(e.g.calls, "grow boot 50") {
+		t.Errorf("calls = %q", e.g.calls)
 	}
 	args["allow_recreate"] = true
 	e.call("vm_update", args)

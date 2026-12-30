@@ -144,7 +144,7 @@ function Form({ initial, create, go }: { initial: VMConfig; create: boolean; go:
           required
           inputMode="numeric"
           onChange={(bootDiskGB) => set({ bootDiskGB })}
-          hint="For the system; deleted along with the VM"
+          hint={create ? "For the system; deleted along with the VM" : "Grows in place; a smaller size would destroy and recreate the VM"}
         />
         <Text label="Ports" value={cfg.ports} onChange={(ports) => set({ ports })} hint="Tunnels as local:remote, such as 8787:8787,8888:80" />
       </div>

@@ -72,6 +72,11 @@ func (g *fakeGCloud) WaitForSSH(ctx context.Context, _ config.Config, _ time.Dur
 	}
 	return nil
 }
+func (g *fakeGCloud) BootDisk(context.Context, config.Config) (string, int, error) {
+	return "boot", 20, nil
+}
+func (g *fakeGCloud) GrowDisk(context.Context, config.Config, string, int) error { return nil }
+func (g *fakeGCloud) GrowRootFilesystem(context.Context, config.Config) error    { return nil }
 func (g *fakeGCloud) Instances(context.Context, string) (map[string]gcloud.InstanceInfo, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

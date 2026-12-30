@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +32,68 @@ func FetchDisk(ctx context.Context, cfg config.DiskConfig) (DiskInfo, error) {
 		return DiskInfo{}, fmt.Errorf("parsing disk response: %w", err)
 	}
 	return d.info(), nil
+}
+
+// ErrInstanceNotFound means a project has no VM of that name in that zone.
+var ErrInstanceNotFound = errors.New("instance not found")
+
+// FetchBootDisk returns the name and size of a VM's boot disk.
+func FetchBootDisk(ctx context.Context, vm config.Config) (name string, sizeGB int, err error) {
+	body, err := apiGetContext(ctx, fmt.Sprintf("https://compute.googleapis.com/compute/v1/projects/%s/zones/%s/instances/%s",
+		url.PathEscape(vm.ProjectID), url.PathEscape(vm.Zone), url.PathEscape(vm.VMName)))
+	if err != nil {
+		if strings.Contains(err.Error(), "API error 404") {
+			err = fmt.Errorf("%w: %v", ErrInstanceNotFound, err)
+		}
+		return "", 0, err
+	}
+	if name, err = parseBootDisk(body); err != nil {
+		return "", 0, err
+	}
+	// The instance has a size too, but it is not said to follow the disk's.
+	info, err := FetchDisk(ctx, config.DiskConfig{Name: name, ProjectID: vm.ProjectID, Zone: vm.Zone})
+	if err != nil {
+		return "", 0, err
+	}
+	sizeGB, err = strconv.Atoi(info.SizeGB)
+	if err != nil {
+		return "", 0, fmt.Errorf("read size of disk %s: %w", name, err)
+	}
+	return name, sizeGB, nil
+}
+
+func parseBootDisk(instance []byte) (name string, err error) {
+	var inst struct {
+		Disks []struct {
+			Boot   bool   `json:"boot"`
+			Source string `json:"source"`
+		} `json:"disks"`
+	}
+	if err := json.Unmarshal(instance, &inst); err != nil {
+		return "", fmt.Errorf("parsing instance response: %w", err)
+	}
+	for _, d := range inst.Disks {
+		if d.Boot && d.Source != "" {
+			return path.Base(d.Source), nil
+		}
+	}
+	return "", errors.New("the instance has no boot disk")
+}
+
+// GrowDisk makes a disk larger. Compute Engine refuses to make one smaller.
+func GrowDisk(ctx context.Context, vm config.Config, diskName string, sizeGB int) error {
+	cmd := command(ctx, "compute", "disks", "resize",
+		diskName,
+		"--project", vm.ProjectID,
+		"--zone", vm.Zone,
+		"--size", fmt.Sprintf("%dGB", sizeGB),
+		"--quiet",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("resize disk: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return nil
 }
 
 // AttachDisk attaches a persistent disk to an instance.
@@ -181,6 +245,28 @@ func ConfigureFstab(ctx context.Context, vmCfg config.Config, device, mountPoint
 	_, err = RunSSHCommand(ctx, vmCfg, appendCmd)
 	if err != nil {
 		return fmt.Errorf("update fstab: %w", err)
+	}
+	return nil
+}
+
+// growRoot extends the partition and filesystem mounted at / to the end of
+// the disk. growpart exits with 1 if the partition is that large already. No
+// double quotes or percent signs: gcloud is a batch file on Windows.
+const growRoot = `set -e; ` +
+	`command -v growpart >/dev/null || { echo growpart is not installed >&2; exit 1; }; ` +
+	`part=$(lsblk -nro NAME,MOUNTPOINT | grep ' /$' | head -n 1 | cut -d ' ' -f 1); ` +
+	`number=$(cat /sys/class/block/$part/partition); ` +
+	`disk=$(lsblk -nro PKNAME /dev/$part | head -n 1); ` +
+	`sudo growpart /dev/$disk $number || test $? -eq 1; ` +
+	`case $(findmnt -nro FSTYPE /) in ` +
+	`xfs) sudo xfs_growfs / ;; ` +
+	`btrfs) sudo btrfs filesystem resize max / ;; ` +
+	`*) sudo resize2fs /dev/$part ;; esac`
+
+// GrowRootFilesystem lets a VM use all of a boot disk that has grown.
+func GrowRootFilesystem(ctx context.Context, vmCfg config.Config) error {
+	if _, err := RunSSHCommand(ctx, vmCfg, growRoot); err != nil {
+		return fmt.Errorf("grow filesystem: %w", err)
 	}
 	return nil
 }
