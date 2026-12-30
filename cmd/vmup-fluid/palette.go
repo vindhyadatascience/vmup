@@ -39,9 +39,10 @@ func (s *screen) actions() []action {
 		if run {
 			for _, p := range vm.Ports {
 				if p.URL != "" {
-					add("Browse localhost:"+p.Local, "", lucide.ExternalLink, false, func() {
+					add("Open localhost:"+p.Local+" in the browser", "", lucide.ExternalLink, false, func() {
 						s.do("Could not open the browser", func() error { return s.svc.OpenTunnel(name, p.Local) })
 					})
+					out[len(out)-1].words = "browse web " + p.Label + " " + services[p.Remote]
 				}
 			}
 			add("New terminal", keys("T"), lucide.SquareTerminal, false, func() { s.openTerminal(name) })

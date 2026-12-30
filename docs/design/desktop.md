@@ -156,7 +156,7 @@ they are used on, including the selected row. Disabled text is exempt on purpose
 | Fact | Name at the left in muted text, value, then copy or show. |
 | Field | Label above, help below. What is wrong with it takes the place of the help, in `bad`, until its value changes. What is wrong with a form as a whole is above it, in a box with the `bad` wash. |
 | Banner | Full width under the strip: glyph, what, detail, actions. One at a time. |
-| Toast | Bottom right, only for the end of work the person is not looking at. It says what has happened, as "Started training", then "It took 2s." A failure ("Start training failed") stays until dismissed. Never together with a banner that says the same. |
+| Toast | Bottom right, only for the end of work the person is not looking at. It says what has happened, as "Started training", then "It took 2s." A failure ("Start training failed") has Show log and stays until it is dismissed, its log or VM is shown, or it is tried again. At most two failures at once, so that there is room for other toasts. Never together with a banner that says the same. |
 | Question | Title is the question, text is what follows from it, the button is the verb ("Stop VM", not "OK"). |
 | Menu | At most three groups; the destructive item is last, alone and in `bad`. |
 
@@ -198,6 +198,11 @@ off the screen does not have.
   close, and Browse for what an open one is for. A closed row has Open; an open row has
   Browse (primary) and Close. The section's title has one switch for all: Open all until all
   are open, then Close all. It is primary while none is open, and absent with a single port.
+- "Browse" is short enough to stand beside Close in a narrow column. Its icon, its tooltip
+  ("Open localhost:8787 in the browser") and its accessible name say what it does, and the
+  palette has the long form.
+- While a tunnel is opened or closed its row says "Opening…" or "Closing…"
+  ([tunnel-opening](screens/light-1040x700/tunnel-opening.png)).
 - The second line says the state in words and guesses the program from the port: "Open ·
   usually RStudio". A stopped VM's tunnels are listed without buttons.
 - Signing in: user name, password (hidden until asked) and the SSH command, each with copy.
@@ -288,13 +293,22 @@ off the screen does not have.
 
 ### Activity (vmup-3np.g5op)
 
-`activity.go`. [activity](screens/light-1040x700/activity.png),
-[vm-activity](screens/light-1040x700/vm-activity.png)
+`activity.go`, toasts in `screen.go`. [activity](screens/light-1040x700/activity.png),
+[activity-running](screens/light-1040x700/activity-running.png),
+[vm-activity](screens/light-1040x700/vm-activity.png),
+[toast](screens/light-1040x700/toast.png)
 
 - Newest first, with the time and how it ended. The log is monospaced and can be
-  copied. Try again is next to a failure.
+  copied. Try again is next to a failure, and then the log of the new attempt is shown.
+- What a tool such as Terraform said is indented and muted; warnings are in `warn` and begin
+  with "Warning".
+- The log stays at its end while it grows. Scrolling up stops that, and scrolling back to
+  the end resumes it. The list and the log keep their place when something changes.
+- The newest operation is shown until another is picked. The pick is forgotten on leaving.
 - The VM's tab is the same component with only its operations.
 - The words are the same everywhere: "Start training", "11:54 · done in 2s", "failed".
+- A toast is left out where the page says it: in Activity, and on the VM's own page, which
+  has the banner. A copy that worked is said by its row on Files, so elsewhere it gets one.
 
 ### Setup, login and settings (vmup-3np.i7st)
 
@@ -387,12 +401,14 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - A select does not show the `Group` of its options. `titled` adds the titles as options of
   the kind `MenuLabel`.
 - The selection in a field can be set only after the frame that gave it its text.
+- A scroll area built anew starts at its top, and a layout may move it and report that as
+  scrolling. `followLog` sets the log's place after the layout.
+- A toaster shows three toasts and makes the others wait, also behind those that stay.
 
 ## Not done yet
 
 - Between 900 and 1359 wide, forms are one column of 640 with room to the right.
 - The theme chosen in Settings is not remembered; core has no setting for it (vmup-3np.i7st).
-- The log of something running does not scroll to its end by itself (vmup-3np.g5op).
 - Only macOS was looked at closely. On Linux the first frame is checked by CI, drawn in
   software. For Windows the app is only compiled.
 - The sidebar has a fixed width and cannot be hidden except with Only the terminal.
