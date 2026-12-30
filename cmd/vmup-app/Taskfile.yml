@@ -16,7 +16,7 @@ version: '3'
 #                        other states
 #   wails3 task shot     draw the first frame to OUT=shot.png and quit
 #   wails3 task cross    build for macOS, Windows and Linux with CGO_ENABLED=0
-#   wails3 task icons    render the icons again after changing build/appicon.svg
+#   wails3 task icons    render the icons again after changing an SVG in build
 #
 # VERSION=1.2.3 sets the version, which is otherwise taken from git. GOOS and GOARCH
 # build for another system. Only macOS needs a C compiler, and a Mac.
@@ -124,7 +124,26 @@ tasks:
           -o "{{.BIN_DIR}}/{{.APP_NAME}}-{{splitList "/" .ITEM | first}}-{{splitList "/" .ITEM | last}}{{if eq (splitList "/" .ITEM | first) "windows"}}.exe{{end}}" .
 
   icons:
-    summary: Renders the icons from build/appicon.svg (needs rsvg-convert)
+    summary: Renders the app and tray icons from the SVGs in build (needs rsvg-convert, and a Mac for icons.icns)
+    vars:
+      SET: '{{.BIN_DIR}}/icons.iconset'
+      ICO: '{{.BIN_DIR}}/icons.ico'
     cmds:
-      - rsvg-convert -w 1024 build/appicon.svg -o build/appicon.png
-      - wails3 generate icons -input build/appicon.png -macfilename build/darwin/icons.icns -windowsfilename build/windows/icon.ico
+      - rm -rf "{{.SET}}" "{{.ICO}}"
+      - mkdir -p "{{.SET}}" "{{.ICO}}"
+      # Small sizes have simpler drawings: 16 pixels its own, up to 64 the small one.
+      - for: ['16', '32', '48', '64', '128', '256', '512', '1024']
+        cmd: rsvg-convert -w {{.ITEM}} -h {{.ITEM}} build/appicon{{if eq .ITEM "16"}}-16{{else if le (int .ITEM) 64}}-small{{end}}.svg -o "{{.ICO}}/{{.ITEM}}.png"
+      - cp "{{.ICO}}/1024.png" build/appicon.png
+      - go run build/ico.go build/windows/icon.ico{{range list 16 32 48 64 128 256}} "{{$.ICO}}/{{.}}.png"{{end}}
+      - for: ['16', '32', '128', '256', '512']
+        cmd: cp "{{.ICO}}/{{.ITEM}}.png" "{{.SET}}/icon_{{.ITEM}}x{{.ITEM}}.png" && cp "{{.ICO}}/{{mul (int .ITEM) 2}}.png" "{{.SET}}/icon_{{.ITEM}}x{{.ITEM}}@2x.png"
+      - cmd: iconutil -c icns "{{.SET}}" -o build/darwin/icons.icns
+        platforms: [darwin]
+      - rm -rf "{{.SET}}" "{{.ICO}}"
+      # The mark is drawn at 78 on a page of 64, to fill the menu bar without the SVG's
+      # wide margin. Systems that do not colour the icon get it in purple.
+      - for: ['tray', 'tray-idle']
+        cmd: |
+          rsvg-convert -w 78 -h 78 --page-width 64 --page-height 64 --left=-7 --top=-7 build/{{.ITEM}}-template.svg -o build/{{.ITEM}}-template.png
+          sed 's/#000/#a35fd0/' build/{{.ITEM}}-template.svg | rsvg-convert -w 78 -h 78 --page-width 64 --page-height 64 --left=-7 --top=-7 -o build/{{.ITEM}}.png
