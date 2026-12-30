@@ -40,6 +40,7 @@ func menuBar(s *screen, closeWindow func()) *application.Menu {
 	bar.AddRole(application.EditMenu)
 	view := bar.AddSubmenu("View")
 	add(view, "Search or Run a Command…", "k", false)
+	add(view, "Find in the Terminal", "f", false)
 	add(view, "Refresh", "r", false)
 	add(view, "Only the Terminal", "f", true)
 	view.AddSeparator()

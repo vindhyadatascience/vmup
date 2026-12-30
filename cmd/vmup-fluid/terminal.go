@@ -5,7 +5,6 @@ package main
 import (
 	"fmt"
 	"log"
-	"math"
 	"runtime"
 	"slices"
 	"strconv"
@@ -29,12 +28,24 @@ const ringInset = 3
 type termView struct {
 	id     int
 	svc    *desktop.App
+	ui     *fluidui.UI
 	term   *fluidui.Terminal
-	offset int64 // how far the output has been written to term
-	quiet  bool  // replaying output whose queries were answered before
+	send   func(string)         // to the program
+	resize func(cols, rows int) // the program's terminal
+	offset int64                // how far the output has been written to term
+	quiet  bool                 // replaying output whose queries were answered before
+	modes  pty.Modes            // that the program has set
 	cols   int
 	rows   int
 	dark   *bool // the theme it has
+
+	// What termglass.go needs.
+	press          func(fluidui.PointerEvent) bool // the toolkit's own handlers
+	key            func(fluidui.Key, fluidui.Modifiers) bool
+	mute           bool    // the program is not to hear of what is done to term
+	still          bool    // what is sent is not typed, so it does not scroll
+	wheelX, wheelY float64 // not yet passed on
+	clicks         clicks
 }
 
 func (v *termView) box() string { return fmt.Sprintf("term-%d-box", v.id) }
@@ -176,11 +187,23 @@ func (s *screen) layoutTerminals() {
 }
 
 func (s *screen) addTerminal(id int) error {
-	v := &termView{id: id, svc: s.svc}
+	v := &termView{id: id, svc: s.svc, send: func(text string) { _ = s.svc.TypeInTerminal(id, text) },
+		resize: func(cols, rows int) { _ = s.svc.ResizeTerminal(id, cols, rows) }}
+	if err := s.buildTerminal(v); err != nil {
+		return err
+	}
+	s.terms[id] = v
+	return v.attach()
+}
+
+// buildTerminal adds the widgets of a view.
+func (s *screen) buildTerminal(v *termView) error {
+	id := v.id
+	v.ui = s.ui
 	// The box cuts off the ring that the toolkit draws around a terminal with the
 	// focus, which has a cursor to show that. Side by side a line on top does.
 	box := v.box()
-	if err := s.ui.AddChildTree("terms", fluidui.FlexColumn(
+	if err := s.ui.AddChildTree("terms-row", fluidui.FlexColumn(
 		fluidui.NewCustom(func(r *fluidui.Renderer, b fluidui.Rect) {
 			if len(s.shown()) > 1 && s.ui.Focused() == fmt.Sprintf("term-%d", id) {
 				r.Fill(b, 0, r.Theme.Ring)
@@ -197,15 +220,15 @@ func (s *screen) addTerminal(id int) error {
 			Margin: fluidui.Edges{Top: -ringInset, Right: -ringInset, Bottom: -ringInset, Left: -ringInset}},
 		Scrollback: 5000,
 		FontSize:   fontSize,
-		OnInput:    func(text string) { _ = s.svc.TypeInTerminal(id, text) },
+		OnInput:    v.input,
 		OnResponse: func(text string) {
 			if !v.quiet {
-				_ = s.svc.TypeInTerminal(id, fixReply(text))
+				v.send(fixReply(text))
 			}
 		},
 		OnResize: func(cols, rows int) { // a program asked for 80 or 132 columns
 			v.cols, v.rows = cols, rows
-			_ = s.svc.ResizeTerminal(id, cols, rows)
+			v.resize(cols, rows)
 		},
 		OnLink: func(link string) { _ = s.svc.OpenLink(link) },
 	})
@@ -213,13 +236,19 @@ func (s *screen) addTerminal(id int) error {
 		return err
 	}
 	v.term = term
-	// The terminal's own handler sends Enter, the arrows, Ctrl-C and so on.
-	send := term.Root().OnKey
-	term.Root().OnKey = func(key fluidui.Key, mods fluidui.Modifiers) bool {
-		return s.clipboardKey(v, key, mods) || s.shortcut(key, mods) || send != nil && send(key, mods)
+	if err := s.ui.AddChildTree(box+"-clip", s.glass(v)); err != nil {
+		return err
 	}
-	s.terms[id] = v
-	return v.attach()
+	if w, ok := s.ui.Lookup(term.Root().ID + "::screen"); ok && w.Paint != nil {
+		w.Paint = joinBoxes(w.Paint)
+	}
+	v.press = term.Root().OnPointer
+	// The terminal's own handler sends Enter, the arrows, Ctrl-C and so on.
+	v.key = term.Root().OnKey
+	term.Root().OnKey = func(key fluidui.Key, mods fluidui.Modifiers) bool {
+		return s.clipboardKey(v, key, mods) || s.shortcut(key, mods) || v.key != nil && v.key(key, mods)
+	}
+	return nil
 }
 
 // attach writes what the terminal has shown so far and takes the rest as it
@@ -230,18 +259,41 @@ func (v *termView) attach() error {
 		return err
 	}
 	_ = v.term.Clear()
+	v.modes = pty.Modes{}
 	if r.Cols > 0 && r.Rows > 0 && (v.cols == 0 || v.rows == 0) {
 		_ = v.term.Resize(r.Cols, r.Rows)
 	}
 	v.quiet = true
-	_, _ = v.term.Write(r.Restore)
+	v.write(r.Restore)
 	seen := int(min(max(r.Seen-r.Offset, 0), int64(len(r.Data))))
-	_, _ = v.term.Write(r.Data[:seen])
+	v.write(r.Data[:seen])
 	v.quiet = false
-	_, _ = v.term.Write(r.Data[seen:])
+	v.write(r.Data[seen:])
 	v.offset = r.Offset + int64(len(r.Data))
 	v.svc.AckTerminal(v.id, v.offset)
 	return nil
+}
+
+func (v *termView) write(p []byte) {
+	full := v.modes.FullScreen()
+	_, _ = v.modes.Write(p)
+	_, _ = v.term.Write(p)
+	if v.modes.FullScreen() != full {
+		v.unselect() // the text selected is gone
+	}
+}
+
+// input sends what is typed to the program. Like in other terminals the end of the
+// output comes back into sight, and nothing stays selected.
+func (v *termView) input(text string) {
+	if v.mute {
+		return
+	}
+	if !v.still && text != "\x1b[I" && text != "\x1b[O" { // those tell of the focus
+		_ = v.term.SetFollowOutput(true)
+		v.unselect()
+	}
+	v.send(text)
 }
 
 // output writes a piece of output, unless it was written already. If some is
@@ -257,7 +309,7 @@ func (v *termView) output(out pty.Output) {
 		}
 		return
 	}
-	_, _ = v.term.Write(out.Data[v.offset-out.Offset:])
+	v.write(out.Data[v.offset-out.Offset:])
 	v.offset = end
 	v.svc.AckTerminal(v.id, v.offset)
 }
@@ -267,7 +319,7 @@ func (v *termView) output(out pty.Output) {
 // anything.
 func (s *screen) fit() bool {
 	changed := false
-	cellW, lineH := fluidui.TerminalCellWidth(fontSize), math.Ceil(fontSize*1.55)
+	cellW, lineH := cellWidth, lineHeight
 	for _, v := range s.terms {
 		b := v.term.Root().Bounds
 		if v.term.Root().Hidden || b.W <= 0 || b.H <= 0 {
@@ -284,7 +336,7 @@ func (s *screen) fit() bool {
 			continue
 		}
 		v.cols, v.rows = cols, rows
-		_ = v.svc.ResizeTerminal(v.id, cols, rows)
+		v.resize(cols, rows)
 		changed = true
 	}
 	return changed

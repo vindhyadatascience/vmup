@@ -50,7 +50,7 @@ func (p place) term() int {
 // belongs to the UI goroutine, apart from what mu guards.
 type screen struct {
 	svc          *desktop.App
-	pickPath     func(folder bool) (string, error) // the system's file chooser
+	pickPath     func(folder bool, from string) (string, error) // the system's file chooser, which begins at from
 	setClipboard func(text string) bool
 
 	state     desktop.State
@@ -73,6 +73,7 @@ type screen struct {
 	files   map[string]*filesForm
 	setting *settingsForm
 	find    *fluidui.Property[string] // which data disks are listed
+	finding *finder                   // in a terminal
 
 	theming   *theming
 	toasts    *fluidui.Toaster
@@ -119,8 +120,11 @@ func (s *screen) content() el {
 				column("strip").NoShrink().Fluid(),
 				column("banner").NoShrink().Fluid(),
 				column("page").Grow(1).Fluid(),
-				fluidui.FlexRow().ID("terms").Grow(1).Fluid().MinHeight(px(0)).Align(fluidui.AlignStretch).Gap(1).
-					Background(fluidui.Paint{Theme: fluidui.ColorBorder}),
+				column("terms",
+					fluidui.FlexRow().ID("terms-row").Grow(1).Basis(px(0)).Fluid().MinHeight(px(0)).Align(fluidui.AlignStretch).Gap(1).
+						Background(fluidui.Paint{Theme: fluidui.ColorBorder}),
+					fluidui.FlexRow().ID("find").Absolute(px(space2), px(space6), fluidui.Length{}, fluidui.Length{}),
+				).Grow(1).Fluid(),
 			).Grow(1).Height(fluidui.Percent(100)),
 		).ID("window").Fill(),
 		fluidui.FlexColumn().ID("overlays"),
@@ -579,6 +583,7 @@ func (s *screen) render() {
 		s.renderPage()
 		s.renderSidebar() // last, because Activity clears its mark
 	}
+	s.renderFind()
 	s.renderQuestion()
 	s.layoutTerminals()
 	if v := s.ui.Viewport; s.rebuilt && v.W > 0 && v.H > 0 {

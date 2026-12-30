@@ -251,6 +251,7 @@ func (s *screen) strip(in stripInputs) el {
 	left := fluidui.FlexRow(tabs...).ID("tabs").Align(fluidui.AlignCenter).Gap(2).Height(px(stripHeight)).Grow(1).MinWidth(px(0)).ClipContent()
 	parts := []el{left}
 	if in.at.term() != 0 {
+		parts = append(parts, iconButton("find-open", "Find ("+keys("F")+")", lucide.Search, func() { s.openFind() }))
 		if len(in.sessions) > 1 && !in.compact {
 			name := "Show two terminals side by side"
 			if in.split {
@@ -325,7 +326,7 @@ type bannerInputs struct {
 	detail string
 	dark   bool
 	narrow bool
-	ended  int // the terminal shown, if its program has ended
+	ended  desktop.Terminal // the one shown, if its program has ended
 	below  bool
 }
 
@@ -343,19 +344,20 @@ func (s *screen) renderBanner() {
 	if id := s.term(); id != 0 && in.op.ID == 0 {
 		for _, t := range s.sessions(s.at.vm) {
 			if t.ID == id && !t.Running {
-				in.ended = id
+				in.ended = t
 			}
 		}
 	}
 	s.region("banner", in, func() el {
-		if in.ended != 0 {
-			vm, which := s.at.vm, "This terminal has ended."
-			if in.below {
-				which = "The terminal below has ended."
+		if id := in.ended.ID; id != 0 {
+			vm, again := s.at.vm, "Open it again"
+			if vm != "" {
+				again = "Reconnect"
 			}
 			return fluidui.FlexRow(
-				text("ended-text", which).Grow(1),
-				button("ended-again", "Open it again", lucide.RotateCcw, fluidui.Outline, func() { s.reopenTerminal(vm, in.ended) }),
+				text("ended-text", endedText(in.ended, in.below)).Grow(1),
+				button("ended-close", "Close", 0, fluidui.Ghost, func() { s.svc.CloseTerminal(id) }),
+				button("ended-again", again, lucide.RotateCcw, fluidui.Outline, func() { s.reopenTerminal(vm, id) }),
 			).Align(fluidui.AlignCenter).Gap(space2).Padding(6, space6).Fluid().Background(fluidui.Paint{Theme: fluidui.ColorMuted})
 		}
 		if in.op.ID == 0 {
@@ -363,6 +365,22 @@ func (s *screen) renderBanner() {
 		}
 		return s.banner(in)
 	})
+}
+
+// endedText says that the program of a terminal has ended.
+func endedText(t desktop.Terminal, below bool) string {
+	what := "The shell"
+	if t.VM != "" {
+		what = "The connection"
+	}
+	if below {
+		what += " below"
+	}
+	what += " has ended"
+	if t.ExitCode != 0 {
+		what += fmt.Sprintf(" with exit code %d", t.ExitCode)
+	}
+	return what + "."
 }
 
 func (s *screen) banner(in bannerInputs) el {
@@ -445,7 +463,7 @@ func (s *screen) renderOverview() {
 			in.busy, in.doing = true, o.Title
 		}
 		in.room, in.below = s.roomBelow(), s.below() != 0
-		if in.columns == 3 && vm.State != desktop.VMRunning {
+		if in.columns == 3 && !in.below {
 			for _, o := range s.state.Ops {
 				if o.VM == vm.Name && !s.asking(o) && len(in.recent) < 6 {
 					in.recent = append(in.recent, o)
@@ -492,31 +510,33 @@ func (s *screen) overview(in overviewInputs) el {
 	}
 	cards := append(alert, fluidui.FlexRow(columns...).ID("overview-columns").Gap(space5).Align(fluidui.AlignStart).Fluid())
 	switch {
+	case in.below:
+		return s.aboveTerminal(cards)
 	case in.room:
-		return s.aboveTerminal(in, cards)
+		cards = append(cards, s.openHere(in), s.recent(in))
 	case in.columns == 3 && in.vm.State != desktop.VMRunning && !in.busy: // the banner has what goes on
 		cards = append(cards, s.recent(in))
 	}
 	return scrollRegion("page", width, cards...)
 }
 
-// aboveTerminal is the overview in a large window: the cards, and in the rest of
-// the window the terminal last used, or how to open one.
-func (s *screen) aboveTerminal(in overviewInputs, cards []el) el {
-	parts := []el{
+// aboveTerminal is the overview in a large window with a terminal: the cards, which
+// leave the rest of the window to it.
+func (s *screen) aboveTerminal(cards []el) el {
+	return fluidui.FlexColumn(
 		fluidui.FlexColumn(whole(cards)...).ID("page-column").Gap(space5).Fluid().MaxWidth(px(widePage+2*space6)).NoShrink().
 			Padding(space5, space6, space6, space6),
 		rule("below-rule"),
-	}
-	if in.below {
-		return fluidui.FlexColumn(parts...).Fluid().NoShrink()
-	}
-	panel := fluidui.FlexColumn(
-		icon("below-icon", lucide.SquareTerminal, 28, fluidui.ColorMutedForeground),
-		text("below-text", "No terminal is open on "+in.vm.Name+".").Muted(),
+	).Fluid().NoShrink()
+}
+
+// openHere offers to open a terminal, in a large window that has room for one.
+func (s *screen) openHere(in overviewInputs) el {
+	return section("below", "Terminal", el{}, row("below-row",
+		icon("below-icon", lucide.SquareTerminal, 16, fluidui.ColorMutedForeground),
+		text("below-text", "No terminal is open on "+in.vm.Name+". It opens here, below the overview.").Muted().Truncate().Grow(1).Basis(px(0)).MinWidth(px(0)),
 		button("below-open", "Open terminal", lucide.Plus, fluidui.Outline, func() { s.openBelow(in.vm.Name) }),
-	).ID("below").Gap(space3).Center().Fluid().Grow(1).Basis(px(0)).MinHeight(px(0)).Background(fluidui.Solid(s.palette().terminal().Background))
-	return fluidui.FlexColumn(append(parts, panel)...).Fill()
+	))
 }
 
 // cardsHeight is how high the cards of the overview are in three columns.
@@ -532,7 +552,7 @@ func cardsHeight(vm desktop.VM) float64 {
 }
 
 // recent is what was done to a VM lately, for a large window that has no terminal
-// to show because the VM does not run.
+// to show.
 func (s *screen) recent(in overviewInputs) el {
 	var rows []el
 	for _, o := range in.recent {

@@ -20,13 +20,16 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/window"
 
+	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 	"github.com/vindhyadatascience/vmup/internal/pty"
 )
@@ -92,8 +95,16 @@ func run() error {
 		},
 	})
 	s.setClipboard = app.Clipboard.SetText
-	s.pickPath = func(folder bool) (string, error) {
-		return app.Dialog.OpenFile().CanChooseFiles(!folder).CanChooseDirectories(folder).PromptForSingleSelection()
+	s.pickPath = func(folder bool, from string) (string, error) {
+		d := app.Dialog.OpenFile().CanChooseFiles(!folder).CanChooseDirectories(folder).CanCreateDirectories(folder)
+		if strings.TrimSpace(from) != "" {
+			from = config.CanonicalPath(from)
+			if info, err := os.Stat(from); err == nil && !info.IsDir() {
+				from = filepath.Dir(from)
+			}
+			d.SetDirectory(from)
+		}
+		return d.AttachToWindow(win).PromptForSingleSelection()
 	}
 	width, height := 1040, 700
 	if size := os.Getenv("VMUP_SIZE"); size != "" {

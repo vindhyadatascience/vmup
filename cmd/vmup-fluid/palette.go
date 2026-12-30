@@ -63,6 +63,14 @@ func (s *screen) actions() []action {
 		add("Attach disk…", "", lucide.HardDrive, busy || !run, func() { s.attachDisk(name, "") })
 		add("Detach disk…", "", lucide.HardDrive, busy || len(vm.Disks) == 0, func() { s.detachFrom(name) })
 		add("Edit…", "", lucide.Pencil, busy, func() { s.openForm(name) })
+		if run {
+			for _, t := range s.state.Settings.Terminals {
+				add("Open in "+t.Name, "", lucide.SquareTerminal, false, func() {
+					s.do("Could not open "+t.Name, func() error { return s.svc.OpenSSH(name, t.ID) })
+				})
+				out[len(out)-1].words = "ssh"
+			}
+		}
 		add("Destroy…", "", lucide.Trash, busy, func() { s.start("Could not destroy "+name, func() (int, error) { return s.svc.DestroyVM(name) }) })
 	}
 	if s.at.page == pageDisks {
@@ -94,6 +102,7 @@ func (s *screen) actions() []action {
 	any("Log in to Google Cloud", "", "gcloud account", lucide.LogIn, s.login() != nil, func() {
 		s.start("Could not log in", func() (int, error) { return s.svc.Login(core.AuthLogin) })
 	})
+	any("Find in the terminal", keys("F"), "search text output", lucide.Search, s.term() == 0, func() { s.openFind() })
 	any("Keyboard shortcuts", keys("/"), "help keys", lucide.Keyboard, false, s.showShortcuts)
 	return out
 }
@@ -192,6 +201,7 @@ func shortcuts() [][2]string {
 		{"New VM", keys("N")},
 		{"New terminal", keys("T")},
 		{"Close the terminal", keys("W")},
+		{"Find in the terminal", keys("F")},
 		{"Previous or next tab", shiftKeys("[") + "  " + shiftKeys("]")},
 		{"Go to a VM", keys("1") + " … " + keys("9")},
 		{"Only the terminal", shiftKeys("F")},
@@ -246,6 +256,8 @@ func (s *screen) shortcut(key fluidui.Key, m fluidui.Modifiers) bool {
 			return true
 		}
 		return false // closes the window
+	case "f":
+		return s.openFind()
 	case "r":
 		s.svc.Refresh()
 	case ",":
