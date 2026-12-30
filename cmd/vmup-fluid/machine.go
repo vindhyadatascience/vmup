@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 
@@ -225,30 +226,23 @@ func (s *screen) strip(in stripInputs) el {
 	}
 	for i, t := range in.sessions {
 		id := strconv.Itoa(t.ID)
-		name := "Terminal"
-		if in.at.vm == "" {
-			name = "Shell"
-		}
-		if i > 0 {
-			name += fmt.Sprintf(" %d", i+1)
-		}
-		if !t.Running {
-			name += " (ended)"
-		}
+		name := tabName(t, i)
 		on := in.at.tab == id
-		tabs = append(tabs, fluidui.FlexRow(
+		tabs = append(tabs, unspoken(fluidui.FlexRow(
 			s.tab("tab-"+id, name, lucide.Terminal, on, true, func() { s.go_(place{pageMachine, in.at.vm, id}) }),
 			iconButton("close-"+id, "Close "+name, lucide.X, func() { s.svc.CloseTerminal(t.ID) }).Size(20, 20).Margin(0, 6, 0, -28),
-		).ID("tab-"+id+"-box").Align(fluidui.AlignCenter).NoShrink())
+		).ID("tab-"+id+"-box").Align(fluidui.AlignCenter).NoShrink()))
 	}
 	if in.run {
 		if len(in.sessions) == 0 {
-			tabs = append(tabs, s.tab("open-terminal", "Open terminal", lucide.Plus, false, false, func() { s.openTerminal(in.at.vm) }))
+			open := s.tab("open-terminal", "Open terminal", lucide.Plus, false, false, func() { s.openTerminal(in.at.vm) })
+			tabs = append(tabs, semantics(open, func(a *fluidui.AccessibilityOptions) { a.Role = fluidui.AccessibilityButton }))
 		} else {
 			tabs = append(tabs, iconButton("open-terminal", "New terminal ("+keys("T")+")", lucide.Plus, func() { s.openTerminal(in.at.vm) }))
 		}
 	}
 	left := fluidui.FlexRow(tabs...).ID("tabs").Align(fluidui.AlignCenter).Gap(2).Height(px(stripHeight)).Grow(1).MinWidth(px(0)).ClipContent()
+	left = listed(left, "Tabs of "+cmp.Or(in.at.vm, "this computer"))
 	parts := []el{left}
 	if in.at.term() != 0 {
 		parts = append(parts, iconButton("find-open", "Find ("+keys("F")+")", lucide.Search, func() { s.openFind() }))
@@ -272,10 +266,25 @@ func (s *screen) strip(in stripInputs) el {
 	return fluidui.FlexColumn(bar, rule("strip-rule")).Fluid()
 }
 
+// tabName is the name of the tab of a machine's terminal with this index.
+func tabName(t desktop.Terminal, i int) string {
+	name := "Terminal"
+	if t.VM == "" {
+		name = "Shell"
+	}
+	if i > 0 {
+		name += fmt.Sprintf(" %d", i+1)
+	}
+	if !t.Running {
+		name += " (ended)"
+	}
+	return name
+}
+
 // tab is a tab's name with a line under it if it is the one shown. One with a
 // close button leaves room for that.
 func (s *screen) tab(id, name string, glyph lucide.Icon, on, closes bool, fn func()) el {
-	e := fluidui.Button(name).ID(id).Variant(fluidui.Ghost).OnClick(fn).Height(px(stripHeight)).NoShrink()
+	e := choice(fluidui.Button(name).ID(id).Variant(fluidui.Ghost).OnClick(fn).Height(px(stripHeight)).NoShrink(), on)
 	pad := fluidui.Edges{Left: 10, Right: 10}
 	if closes {
 		pad.Right = 30
@@ -356,7 +365,7 @@ func (s *screen) renderBanner() {
 			}
 			return fluidui.FlexRow(
 				text("ended-text", endedText(in.ended, in.below)).Grow(1),
-				button("ended-close", "Close", 0, fluidui.Ghost, func() { s.svc.CloseTerminal(id) }),
+				button("ended-close", "Close", 0, fluidui.Ghost, func() { s.svc.CloseTerminal(id) }).AccessibleName("Close the terminal"),
 				button("ended-again", again, lucide.RotateCcw, fluidui.Outline, func() { s.reopenTerminal(vm, id) }),
 			).Align(fluidui.AlignCenter).Gap(space2).Padding(6, space6).Fluid().Background(fluidui.Paint{Theme: fluidui.ColorMuted})
 		}
@@ -385,14 +394,14 @@ func endedText(t desktop.Terminal, below bool) string {
 
 func (s *screen) banner(in bannerInputs) el {
 	o, p := in.op, s.palette()
-	log := button("banner-log", "Show log", 0, fluidui.Ghost, func() { s.showLog(o) })
+	log := button("banner-log", "Show log", 0, fluidui.Ghost, func() { s.showLog(o) }).AccessibleName("Show log of " + o.Title)
 	if o.Status == desktop.OpRunning {
 		detail := in.detail
 		title := o.Title + "…"
 		if o.Cancelling {
 			title = "Cancelling…"
 		}
-		bar := fluidui.NewProgress(0).ID("banner-progress").Fluid().Height(px(2))
+		bar := fluidui.NewProgress(0).ID("banner-progress").AccessibleName(o.Title).Fluid().Height(px(2))
 		if o.Progress != nil {
 			bar.Widget.Value = float64(o.Progress.Percent) / 100
 			detail = fmt.Sprintf("%d%% of %s · %s", o.Progress.Percent, o.Progress.File, o.Progress.Detail)
@@ -405,7 +414,7 @@ func (s *screen) banner(in bannerInputs) el {
 				text("banner-title", title).Weight(600).NoShrink(),
 				small("banner-detail", detail).Truncate().Grow(1).Basis(px(0)).MinWidth(px(0)),
 				log,
-				button("banner-cancel", "Cancel", 0, fluidui.Ghost, func() { s.svc.Cancel(o.ID) }).Disabled(o.Cancelling),
+				button("banner-cancel", "Cancel", 0, fluidui.Ghost, func() { s.svc.Cancel(o.ID) }).AccessibleName("Cancel: "+o.Title).Disabled(o.Cancelling),
 			).ID("banner-row").Align(fluidui.AlignCenter).Gap(space2).Padding(6, space6).Fluid(),
 			bar,
 		).Fluid().Background(fluidui.Solid(p.infoWash))
@@ -420,7 +429,7 @@ func (s *screen) banner(in bannerInputs) el {
 			s.start("Could not log in", func() (int, error) { return s.svc.Login(o.NeedsLogin) })
 		}))
 	} else if o.CanRetry {
-		actions = append(actions, button("banner-retry", "Try again", lucide.RotateCcw, fluidui.Outline, func() { s.retry(o) }))
+		actions = append(actions, button("banner-retry", "Try again", lucide.RotateCcw, fluidui.Outline, func() { s.retry(o) }).AccessibleName("Try again: "+o.Title))
 	}
 	actions = append(actions, iconButton("banner-dismiss", "Dismiss", lucide.X, func() { s.dismissed[o.ID] = true; s.render() }))
 	return fluidui.FlexColumn(
@@ -679,11 +688,11 @@ func (s *screen) connections(in overviewInputs) el {
 	case up == len(vm.Ports):
 		all = s.link("tunnels-close", "Close all", func() {
 			s.start("Could not close the tunnels", func() (int, error) { return s.svc.StopTunnels(vm.Name) })
-		}).Disabled(in.busy)
+		}).AccessibleName("Close all tunnels").Disabled(in.busy)
 	case run && up > 0:
-		all = s.link("tunnels-open", "Open all", open).Disabled(in.busy)
+		all = s.link("tunnels-open", "Open all", open).AccessibleName("Open all tunnels").Disabled(in.busy)
 	case run:
-		all = button("tunnels-open", "Open all", lucide.Plug, fluidui.Default, open).Height(px(28)).Margin(0, -(space3 + 2), 0, 0).Disabled(in.busy)
+		all = button("tunnels-open", "Open all", lucide.Plug, fluidui.Default, open).AccessibleName("Open all tunnels").Height(px(28)).Margin(0, -(space3 + 2), 0, 0).Disabled(in.busy)
 	}
 	return section("connections", "Tunnels", all, rows...)
 }
@@ -695,8 +704,12 @@ func (s *screen) signIn(in overviewInputs) el {
 		password, glyph, name = in.info.Password, lucide.EyeOff, "Hide the password"
 	}
 	rows := []el{fact("user", "Username", mono("user-value", in.vm.Username).Truncate(), s.copyButton("user-copy", "Copy the username", in.vm.Username))}
+	spoken := mono("password-value", password)
+	if !in.reveal {
+		spoken = spoken.AccessibleName("Hidden")
+	}
 	if in.info.Password != "" { // not read yet, or there is none
-		rows = append(rows, fact("password", "Password", mono("password-value", password).Truncate(),
+		rows = append(rows, fact("password", "Password", spoken.Truncate(),
 			iconButton("password-show", name, glyph, func() { s.reveal = !s.reveal; s.render() }),
 			s.copyButton("password-copy", "Copy the password", in.info.Password)))
 	}
@@ -719,7 +732,7 @@ func (s *screen) facts(in overviewInputs) el {
 	if in.info.Config.ImageProject != "" {
 		image += " (" + in.info.Config.ImageProject + ")"
 	}
-	edit := s.link("vm-edit", "Edit…", func() { s.openForm(vm.Name) }).Disabled(in.busy)
+	edit := s.link("vm-edit", "Edit…", func() { s.openForm(vm.Name) }).AccessibleName("Edit " + vm.Name).Disabled(in.busy)
 	return section("facts", "Machine", edit,
 		fact("fact-type", "Type", text("fact-type-value", vm.MachineType).Truncate()),
 		fact("fact-boot", "Boot disk", text("fact-boot-value", vm.BootDiskGB+" GB").Truncate()),
@@ -744,13 +757,13 @@ func (s *screen) disksOf(in overviewInputs) el {
 				text(id+".name", d.Name).Weight(500).Truncate(),
 				small(id+".detail", detail).Truncate(),
 			).ID(id+".text").Grow(1).Basis(px(0)).MinWidth(px(0)),
-			s.link(id+".detach", "Detach…", func() { s.detachDisk(d.Name, []string{vm.Name}) }).Disabled(in.busy),
+			s.link(id+".detach", "Detach…", func() { s.detachDisk(d.Name, []string{vm.Name}) }).AccessibleName("Detach "+d.Name).Disabled(in.busy),
 		))
 	}
 	if len(rows) == 0 {
 		rows = append(rows, row("no-disks", text("no-disks-text", "No data disk is attached.").Muted()))
 	}
-	attach := s.link("vm-attach", "Attach…", func() { s.attachDisk(vm.Name, "") }).
+	attach := s.link("vm-attach", "Attach…", func() { s.attachDisk(vm.Name, "") }).AccessibleName("Attach a disk").
 		Disabled(in.busy || vm.State != desktop.VMRunning)
 	return section("vmdisks", "Data disks", attach, rows...)
 }

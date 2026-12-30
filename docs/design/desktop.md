@@ -129,7 +129,7 @@ padding of a page 24.
 | Primary | `#542f83` | `#6464cf` | the primary action |
 | Accent, its text | `#e6def0`, `#42246a` | `#3a385e`, `#e2e2ff` | the selected row |
 | Border | `#dedbd0` | `#454552` | cards, rules |
-| Input edge | `#b9b5a8` | `#6a6a7c` | inputs and outline buttons |
+| Input edge | `#89857a` | `#80809a` | inputs and outline buttons |
 | Focus ring | `#7d55b3` | `#a3a3f5` | keyboard focus |
 | ok, wash | `#1f7a4a`, `#e6f2ea` | `#63c995`, `#26392f` | running, open, done |
 | warn, wash | `#8a5600`, `#f9efdc` | `#e8b45a`, `#40372a` | changing, attention |
@@ -140,6 +140,7 @@ padding of a page 24.
 
 `TestTextIsLegible` holds text and status colours to a contrast of 4.5 on every surface
 they are used on, including the selected row. Disabled text is exempt on purpose.
+`TestEdgesAreVisible` holds the edges of inputs and outline buttons, and the focus ring, to 3.
 
 ## Components
 
@@ -408,8 +409,26 @@ uses too.
 
 ### Accessibility (vmup-3np.k9ay), packaging (vmup-3np.l0pk)
 
-- Each icon button and status glyph already has an accessible name, and the order of Tab is
-  that of reading: sidebar, header, strip, page. Not yet tried with a screen reader.
+- Every control has a name that is unique within its group: "Show log of …", not "Log".
+  `TestEveryControlHasName` checks that on each page and dialog. The helpers are in
+  `speech.go`.
+- VMs, pages and tabs are items of a named list, since only those tell which is chosen
+  (macOS shows them as rows). Fields are described by their hint and problem.
+- Toasts, refusals of a form and the end of an operation are announced. The output of a
+  terminal is not: it would talk without end.
+- The order of Tab is that of reading: sidebar, header, strip, page. Tab belongs to the
+  shell in a terminal; the keys for the previous or next tab lead out of it, and the
+  keyboard then goes to the tab gone to (`leaveTerminal`).
+- A terminal is a text area with the lines in sight, the cursor and the selection. It is
+  read 300 ms after the output rests (`termspeech.go`). To read further back, scroll.
+- Input methods compose at the terminal's cursor, underlined, and only what is committed is
+  sent. On macOS Option types characters (@ and | on many keyboards) and is not Meta;
+  elsewhere Alt sends an escape first.
+- Checked without a person: the tree and announcements in tests and, on macOS, the native
+  elements, keys and composition of the running app from within it.
+- Needs a person: listening with VoiceOver (lists, rows, terminal, announcements), and with
+  Narrator or NVDA and Orca; typing with a Chinese, Japanese and Korean input method in a
+  field and in a terminal, and where the list of candidates appears; dead keys.
 - The title bar options for macOS are in `main.go`. Windows and Linux keep the system's
   title bar, and Search takes the whole top row.
 
@@ -477,6 +496,11 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - Nothing posted runs while the window is hidden, and all of it does before the first frame
   after that. The terminal takes seconds for the output that can be waiting by then, so
   `writeOutput` spreads it over frames; otherwise the window stays blank meanwhile.
+- `UI.AccessibilityTree` works without a window. The toolkit has no role for headings, does
+  not announce toasts, and leaves the results of a command palette without a name.
+- The terminal takes no part in input methods. With `TextInputSource` set, all typing comes
+  through its session, without modifiers, and `Context` is called on each frame.
+- On Windows the toolkit gives no text for Alt with a letter, so programs do not get it.
 - A toaster shows three toasts and makes the others wait, also behind those that stay.
 
 ## Not done yet
@@ -486,6 +510,8 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
   software. For Windows the app is only compiled.
 - The sidebar has a fixed width and cannot be hidden except with Only the terminal.
 
+- The pictures in `screens` from before the accessibility pass show lighter edges of inputs
+  and buttons.
 - The find bar shows one match at a time and does not mark the others.
 
 ## Taking the pictures

@@ -202,7 +202,11 @@ func (s *screen) sidebar(in sidebarInputs) el {
 	}
 	var refresh el
 	if in.refreshing {
-		refresh = fluidui.FlexRow(fluidui.NewSpinner().ID("refreshing-spinner").Size(16, 16)).ID("refreshing").Size(28, 28).Center().NoShrink()
+		// Still a button, so that the keyboard does not lose its place.
+		refresh = fluidui.FlexRow(
+			fluidui.NewSpinner().ID("refreshing-spinner").Size(16, 16),
+			fluidui.Button("").ID("refresh").Variant(fluidui.Ghost).AccessibleName("Refreshing").Absolute(px(0), px(0), px(0), px(0)),
+		).ID("refreshing").Size(28, 28).Center().NoShrink()
 	} else {
 		refresh = iconButton("refresh", "Refresh ("+keys("R")+")", lucide.RefreshCw, s.svc.Refresh)
 	}
@@ -271,7 +275,7 @@ func (s *screen) sidebar(in sidebarInputs) el {
 		rows = append(rows, small("no-vms", "No VMs yet").Padding(space2))
 	}
 	machines := fluidui.ScrollArea(
-		fluidui.FlexColumn(rows...).ID("machines").Gap(rowGap).Fluid().Padding(2, 0),
+		listed(fluidui.FlexColumn(rows...).ID("machines").Gap(rowGap).Fluid().Padding(2, 0), "Machines"),
 	).ID("sidebar-scroll").Grow(1).Fluid().MinHeight(px(0))
 
 	activity := ""
@@ -283,12 +287,12 @@ func (s *screen) sidebar(in sidebarInputs) el {
 	page := func(id, name string, glyph lucide.Icon, badge, page string) el {
 		return navRow(id, name, glyph, badge, in.at.page == page, func() { s.go_(place{page: page}) })
 	}
-	nav := fluidui.FlexColumn(
+	nav := listed(fluidui.FlexColumn(
 		navRow("vm:local", "This computer", lucide.Laptop, count(in.local), in.at.page == pageMachine && in.at.vm == "", s.openLocal),
 		page("nav-disks", "Data disks", lucide.HardDrive, count(in.disks), pageDisks),
 		page("nav-activity", "Activity", lucide.Activity, activity, pageActivity),
 		page("nav-settings", "Settings", lucide.Settings, "", pageSettings),
-	).ID("nav").Gap(2).Fluid().NoShrink()
+	).ID("nav").Gap(2).Fluid().NoShrink(), "Pages")
 
 	inner := fluidui.FlexColumn(
 		top,
@@ -351,7 +355,10 @@ func (s *screen) machineRow(id, name, detail string, terminals int, failed, on b
 }
 
 func navRow(id, name string, glyph lucide.Icon, badge string, on bool, fn func()) el {
-	spoken := name + " " + badge
+	spoken := name
+	if badge != "" {
+		spoken += ", " + badge
+	}
 	terminals := id == "vm:local" && badge != "" // counted as for the VMs
 	if terminals {
 		spoken = name + ", terminals: " + badge

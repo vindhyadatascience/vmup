@@ -215,21 +215,21 @@ func section(id, title string, trailing el, rows ...el) el {
 	if trailing.Widget != nil {
 		head = append(head, trailing)
 	}
-	return fluidui.FlexColumn(
+	return namedBy(fluidui.FlexColumn(
 		fluidui.FlexRow(head...).ID(id+"-head").Align(fluidui.AlignCenter).Gap(space1).Height(px(28)).Padding(0, space3+2, 0, 0).NoShrink(),
 		fluidui.FlexColumn(inside...).ID(id+"-card").Fluid().
 			Background(fluidui.Paint{Theme: fluidui.ColorCard}).Border(1, fluidui.Paint{Theme: fluidui.ColorBorder}).Radius(radiusCard).ClipContent(),
-	).ID(id).Gap(6).Fluid()
+	).ID(id).Gap(6).Fluid(), id+"-title")
 }
 
 // formCard is a titled card of fields, whose title and edge are in line with those
 // of a section beside it.
 func formCard(id, title string, gap float64, children ...el) el {
-	return fluidui.FlexColumn(
+	return namedBy(fluidui.FlexColumn(
 		fluidui.FlexRow(fluidui.Text(title).ID(id+"-title").FontSize(textBody).Weight(600)).ID(id+"-head").Align(fluidui.AlignCenter).Height(px(28)).NoShrink(),
 		fluidui.FlexColumn(whole(children)...).ID(id+"-card").Gap(gap).Padding(space4).Fluid().
 			Background(fluidui.Paint{Theme: fluidui.ColorCard}).Border(1, fluidui.Paint{Theme: fluidui.ColorBorder}).Radius(radiusCard),
-	).ID(id).Gap(6).Fluid()
+	).ID(id).Gap(6).Fluid(), id+"-title")
 }
 
 // row is one line of a section.
@@ -252,7 +252,7 @@ func fact(id, name string, value el, trailing ...el) el {
 func field(id, label, hint string, control el) el {
 	parts := []el{
 		fluidui.NewLabel(label).ID(id + "-label").For(id).FontSize(textBody),
-		control.ID(id).AccessibleName(label).Fluid().NoShrink(),
+		described(control.ID(id).AccessibleName(label), id+"-problem", id+"-hint").Fluid().NoShrink(),
 	}
 	if hint != "" {
 		parts = append(parts, small(id+"-hint", hint).Fluid())
@@ -364,9 +364,9 @@ func focusRing(r *fluidui.Renderer, b fluidui.Rect, radius float64) {
 }
 
 // tile is a button that draws itself: the rows of the sidebar and lists, and the
-// tabs. paint gets the place inside the padding and the ink to use.
+// tabs. It belongs in a container made with listed. paint gets the place inside the padding and the ink to use.
 func tile(id, name string, selected bool, fn func(), paint func(r *fluidui.Renderer, b fluidui.Rect, ink fluidui.Theme)) el {
-	e := fluidui.Button("").ID(id).Variant(fluidui.Ghost).AccessibleName(name).OnClick(fn)
+	e := choice(fluidui.Button("").ID(id).Variant(fluidui.Ghost).AccessibleName(name).OnClick(fn), selected)
 	e.Widget.PaintControl = func(r *fluidui.Renderer, w *fluidui.Widget, st fluidui.ControlState) bool {
 		t := r.Theme
 		switch {

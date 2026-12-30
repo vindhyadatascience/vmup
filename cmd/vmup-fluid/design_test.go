@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/fluidui"
+
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 )
@@ -68,6 +70,38 @@ func TestTextIsLegible(t *testing.T) {
 				check("terminal colour", c, term.Background)
 			}
 		}
+	}
+}
+
+// What is not text but has to be seen, such as the edge of a field, needs 3.
+func TestEdgesAreVisible(t *testing.T) {
+	family := look()
+	for _, th := range []struct {
+		name  string
+		p     palette
+		theme fluidui.Theme
+	}{{"light", lightPalette, family.Light}, {"dark", darkPalette, family.Dark}} {
+		check := func(what string, ink, on color.NRGBA) {
+			t.Helper()
+			if c := contrast(ink, on); c < 3 {
+				t.Errorf("%s %s: contrast %.2f, want 3", th.name, what, c)
+			}
+		}
+		theme := th.theme
+		for name, on := range map[string]color.NRGBA{"page": theme.Background, "card": theme.Card, "sidebar": theme.Sidebar, "popover": theme.Popover, "muted": theme.Muted} {
+			check("edge of a field on "+name, theme.Input, on)
+			check("focus on "+name, theme.Ring, on)
+		}
+		check("focus on the selected row", theme.Ring, theme.Accent)
+		for name, ink := range map[string]color.NRGBA{"running": th.p.ok, "stopped": th.p.dim, "changing": th.p.warn, "unknown": th.p.bad} {
+			check(name+" in the selected row", ink, theme.Accent)
+		}
+		for name, wash := range map[string]color.NRGBA{"failure": th.p.badWash, "warning": th.p.warnWash, "progress": th.p.infoWash} {
+			check("focus on the banner of a "+name, theme.Ring, wash)
+			check("button on the banner of a "+name, theme.Input, wash)
+		}
+		term := th.p.terminal()
+		check("terminal cursor", term.Cursor, term.Background)
 	}
 }
 

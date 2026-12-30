@@ -113,11 +113,13 @@ func (s *screen) findNext(f *finder, where int) {
 	if len(found) == 0 {
 		f.any = false
 		f.says.Set("Not found")
+		s.say(false, "Not found")
 		return
 	}
 	i := nextMatch(t, found, f.at, f.any, where)
 	f.at, f.any = t.at[found[i]], true
 	f.says.Set(fmt.Sprintf("%d of %d", i+1, len(found)))
+	s.say(false, f.says.Get())
 	v.selectText(t, found[i], found[i]+len(want))
 	root := v.term.Root()
 	if y := float64(f.at.row) * lineHeight; !v.modes.FullScreen() && (y < root.ScrollY || y+lineHeight+termInset > root.ScrollY+root.Bounds.H) {

@@ -200,6 +200,15 @@ func (s *screen) addToast(o fluidui.ToastOptions) {
 		log.Print(o.Title, ": ", o.Description)
 		return
 	}
+	// The toolkit's toasts tell a screen reader nothing but their buttons.
+	s.say(o.Persistent, o.Title, o.Description)
+	if w, ok := s.ui.Lookup(id); ok {
+		name := strings.TrimSpace(o.Title + ". " + o.Description)
+		w.Accessibility = &fluidui.AccessibilityOptions{Label: &name}
+		if o.Persistent {
+			w.Accessibility.Role = fluidui.AccessibilityAlert
+		}
+	}
 	if o.Persistent {
 		var kept []string
 		for _, id := range s.failures {
@@ -357,6 +366,7 @@ func (s *screen) announce(old desktop.State) {
 		}
 		switch {
 		case s.told(o):
+			s.sayEnded(o)
 		case o.Status == desktop.OpDone && o.Login != "":
 			s.toast(finished(o.Title), "", fluidui.Default)
 		case o.Status == desktop.OpDone:
@@ -527,6 +537,23 @@ func (s *screen) go_(to place) {
 	s.render()
 	if id := s.at.term(); id != 0 {
 		s.focusTerminal(id)
+	} else {
+		s.leaveTerminal()
+	}
+}
+
+// leaveTerminal takes the keyboard from a terminal that is no longer shown, which
+// the toolkit does not do, and gives it to the control that stands for the page.
+func (s *screen) leaveTerminal() {
+	if w, ok := s.ui.Lookup(s.ui.Focused()); !ok || !w.Hidden || !strings.HasPrefix(w.ID, "term-") {
+		return
+	}
+	s.ui.Blur()
+	switch s.at.page {
+	case pageMachine:
+		s.ui.FocusWidget("tab-" + s.at.tab)
+	case pageDisks, pageActivity, pageSettings:
+		s.ui.FocusWidget("nav-" + s.at.page)
 	}
 }
 
@@ -679,5 +706,7 @@ func (s *screen) update() bool {
 	}
 	changed = s.revealVM() || changed
 	changed = s.followLog() || changed
-	return s.fit() || changed
+	changed = s.fit() || changed
+	s.readShown()
+	return changed
 }

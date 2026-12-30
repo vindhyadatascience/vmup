@@ -230,7 +230,7 @@ func (s *screen) activity(in activityInputs) el {
 				label(r, fluidui.Rect{X: b.X + 32, Y: b.Y + 23, W: b.W - 40, H: 16}, detail, textSmall, 400, t.MutedForeground)
 			}).Height(px(44)).NoShrink().Fluid())
 	}
-	list := fluidui.ScrollArea(fluidui.FlexColumn(rows...).ID("ops").Gap(2).Fluid().Padding(space2)).ID("ops-scroll").NoShrink()
+	list := fluidui.ScrollArea(listed(fluidui.FlexColumn(rows...).ID("ops").Gap(2).Fluid().Padding(space2), "Activity")).ID("ops-scroll").NoShrink()
 	i := slices.IndexFunc(in.ops, func(o desktop.Op) bool { return o.ID == in.shown })
 	detail := s.opLog(in.ops[i], in.logged)
 	if in.compact {
@@ -284,7 +284,7 @@ func (s *screen) opLog(o desktop.Op, logged bool) el {
 	}
 	parts := []el{fluidui.FlexRow(head...).ID("log-head").Align(fluidui.AlignCenter).Gap(space3).Fluid()}
 	if o.Progress != nil {
-		bar := fluidui.NewProgress(float64(o.Progress.Percent) / 100).ID("log-progress").Fluid().Height(px(6))
+		bar := fluidui.NewProgress(float64(o.Progress.Percent) / 100).ID("log-progress").AccessibleName(o.Title).Fluid().Height(px(6))
 		parts = append(parts, fluidui.FlexColumn(
 			fluidui.FlexRow(
 				text("log-file", o.Progress.File).Truncate().Grow(1).Basis(px(0)).MinWidth(px(0)),
