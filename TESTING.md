@@ -23,6 +23,32 @@ CGO_ENABLED=0 VMUP_NEED_SHOT=1 WAILS_FLUIDUI_SOFTWARE=1 \
 On Linux, plain `go test ./...` leaves the app's own tests out; the tags above
 include them.
 
+### While you change it
+
+In `cmd/vmup-app`:
+
+```bash
+wails3 task dev FAKE=1
+```
+
+This starts a development build, and builds and starts it again whenever you save a Go
+file anywhere in the repository (other than a test), `go.mod`, `go.sum` or a tray icon.
+If the code does not compile, the errors are in the terminal and the app that is running
+stays. The window comes back where it was. Quit the app or press Ctrl-C to stop.
+
+**Without `FAKE=1` it uses your real VMs**, and a restart closes open terminals and
+cancels what is running, such as creating a VM, without asking. `FAKE` takes the values in the table below. Each restart begins with a
+new pretend cloud.
+
+`MCP=127.0.0.1:8765` also serves the window over MCP, at the same address after each
+restart, though a client has to connect again; see [Driving it](#driving-it).
+`OFFSCREEN` and `THEME` work as below. For the same with environment variables, set
+`VMUP_FAKE_CLOUD=1` and `WAILS_FLUIDUI_MCP=127.0.0.1:8765`.
+
+What is watched, and what is run, is in `cmd/vmup-app/build/config.yml`. The task runs
+`wails3 dev` of the version in `go.mod`, whichever `wails3` is installed, so its first
+run takes longer.
+
 ### The pretend cloud
 
 To click through the app without a Google Cloud project, start it on a pretend one.
