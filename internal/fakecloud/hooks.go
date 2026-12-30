@@ -33,6 +33,9 @@ func Hooks(hooks *desktop.Hooks, cloud *Cloud) error {
 	}
 	hooks.OpenURL = func(url string) error {
 		log.Print("would open in the browser: ", url)
+		if cloud.Opened != nil {
+			cloud.Opened(url)
+		}
 		return nil
 	}
 	hooks.OpenTerminal = func(id string, cmd *exec.Cmd) error {

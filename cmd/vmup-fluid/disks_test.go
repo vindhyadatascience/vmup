@@ -122,12 +122,11 @@ func (s *screen) has(id string) bool {
 }
 
 // press presses a control with the keyboard. Without a renderer to measure text a
-// button has no size to click on.
+// button has no size to click on. It waits for the control as a user would: what
+// the app does in the background, such as reading the VMs again, disables some.
 func press(t *testing.T, s *screen, id string) {
 	t.Helper()
-	if !s.ui.FocusWidget(id) {
-		t.Fatalf("%s cannot be pressed", id)
-	}
+	until(t, s, id+" can be pressed", func() bool { return s.ui.FocusWidget(id) })
 	s.ui.KeyDown(fluidui.KeySpace, false)
 	s.ui.KeyUp(fluidui.KeySpace, false)
 	s.ui.Flush()
