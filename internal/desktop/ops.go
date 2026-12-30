@@ -25,24 +25,24 @@ const (
 
 // Op is an operation the user started.
 type Op struct {
-	ID   int    `json:"id"`
-	VM   string `json:"vm,omitempty"`   // empty if it is not about one VM
-	Disk string `json:"disk,omitempty"` // likewise
+	ID   int
+	VM   string // empty if it is not about one VM
+	Disk string // likewise
 	// Copies is set if it copies files, during which the VM can still be used.
-	Copies   bool      `json:"copies"`
-	Progress *Progress `json:"progress,omitempty"`
+	Copies   bool
+	Progress *Progress
 	// Login is which login this is, or empty if it is something else.
-	Login      core.AuthKind `json:"login,omitempty"`
-	Title      string        `json:"title"`
-	Status     OpStatus      `json:"status"`
-	Cancelling bool          `json:"cancelling"`
+	Login      core.AuthKind
+	Title      string
+	Status     OpStatus
+	Cancelling bool
 	// Message is why it failed or what did not work.
-	Message string `json:"message,omitempty"`
+	Message string
 	// NeedsLogin is the login that is missing, if that is why it failed.
-	NeedsLogin core.AuthKind `json:"needsLogin,omitempty"`
-	CanRetry   bool          `json:"canRetry"`        // Retry runs it again
-	Started    int64         `json:"started"`         // Unix milliseconds
-	Ended      int64         `json:"ended,omitempty"` // likewise
+	NeedsLogin core.AuthKind
+	CanRetry   bool  // Retry runs it again
+	Started    int64 // Unix milliseconds
+	Ended      int64 // likewise
 
 	asking bool // it has done nothing yet and waits for an answer
 }
@@ -50,10 +50,10 @@ type Op struct {
 // Line is a line of an operation's log. A line with the Op and Index of an
 // earlier one replaces it.
 type Line struct {
-	Op    int    `json:"op"`
-	Index int    `json:"index"`
-	Text  string `json:"text"`
-	Level Level  `json:"level"`
+	Op    int
+	Index int
+	Text  string
+	Level Level
 }
 
 // Level says how to show a Line.
@@ -67,9 +67,9 @@ const (
 
 // Progress is how far an operation has got with what it is copying.
 type Progress struct {
-	Percent int    `json:"percent"` // of the current file
-	File    string `json:"file"`
-	Detail  string `json:"detail"` // the size, speed and time left
+	Percent int // of the current file
+	File    string
+	Detail  string // the size, speed and time left
 }
 
 type runFunc = func(ctx context.Context, c *core.Core, o *operation) error
@@ -320,8 +320,6 @@ func (a *App) StopTunnels(name string) (int, error) {
 }
 
 // StartTunnel opens one of a running VM's tunnels, by its local port.
-//
-//wails:ignore
 func (a *App) StartTunnel(name, local string) (int, error) {
 	return a.start(target{vm: name, tunnels: true}, "Open tunnel "+local+" to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
 		res, err := c.StartTunnel(ctx, name, local)
@@ -334,8 +332,6 @@ func (a *App) StartTunnel(name, local string) (int, error) {
 
 // StopTunnel closes one of a VM's tunnels, by its local port, whichever program
 // opened it.
-//
-//wails:ignore
 func (a *App) StopTunnel(name, local string) (int, error) {
 	return a.start(target{vm: name, tunnels: true}, "Close tunnel "+local+" to "+name, func(ctx context.Context, c *core.Core, _ *operation) error {
 		return c.StopTunnel(ctx, name, local)

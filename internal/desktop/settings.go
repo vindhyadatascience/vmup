@@ -12,17 +12,17 @@ import (
 
 // Settings are the user's settings.
 type Settings struct {
-	DataDir        string `json:"dataDir"` // where the VMs' and disks' configuration and state are kept
-	DefaultDataDir string `json:"defaultDataDir"`
-	ImageProject   string `json:"imageProject"` // whose images are offered first; may be empty
+	DataDir        string // where the VMs' and disks' configuration and state are kept
+	DefaultDataDir string
+	ImageProject   string // whose images are offered first; may be empty
 
-	Terminal string `json:"terminal"` // the ID of the preferred terminal, or empty for the automatic choice
+	Terminal string // the ID of the preferred terminal, or empty for the automatic choice
 	// Terminals are the installed ones, in the order to offer them.
-	Terminals []terminal.Terminal `json:"terminals"`
+	Terminals []terminal.Terminal
 	// AutomaticTerminal is the name of the automatic choice.
-	AutomaticTerminal string `json:"automaticTerminal"`
+	AutomaticTerminal string
 
-	Theme string `json:"theme"` // "light", "dark", or empty for the same as the computer
+	Theme string // "light", "dark", or empty for the same as the computer
 }
 
 func readSettings() Settings {
@@ -61,23 +61,23 @@ func (a *App) SetTheme(theme string) error {
 
 // DataDirContents lists what a data directory holds.
 type DataDirContents struct {
-	Dir   string     `json:"dir"`
-	VMs   []DataItem `json:"vms"`
-	Disks []DataItem `json:"disks"`
+	Dir   string
+	VMs   []DataItem
+	Disks []DataItem
 }
 
 // DataItem is a VM or disk in a data directory.
 type DataItem struct {
-	Name   string `json:"name"`
-	Detail string `json:"detail"`
+	Name   string
+	Detail string
 }
 
 // DataDirPlan says what changing the data directory would mean.
 type DataDirPlan struct {
-	From DataDirContents `json:"from"`
-	To   DataDirContents `json:"to"`
+	From DataDirContents
+	To   DataDirContents
 	// CannotMove is why what From holds cannot be moved to To, or empty.
-	CannotMove string `json:"cannotMove,omitempty"`
+	CannotMove string
 }
 
 // PlanDataDir reports what changing the data directory to dir would mean, or why

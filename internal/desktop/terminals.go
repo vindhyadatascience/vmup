@@ -15,11 +15,11 @@ import (
 // Terminal is a terminal in the app. It stays after its program has ended, until
 // it is closed.
 type Terminal struct {
-	ID       int    `json:"id"`
-	Title    string `json:"title"`
-	VM       string `json:"vm,omitempty"` // empty for a shell on this computer
-	Running  bool   `json:"running"`
-	ExitCode int    `json:"exitCode"` // once it is not
+	ID       int
+	Title    string
+	VM       string // empty for a shell on this computer
+	Running  bool
+	ExitCode int // once it is not
 }
 
 // The size until the user interface has measured its own.
@@ -104,8 +104,8 @@ func (a *App) addTerminal(t Terminal, cmd *exec.Cmd, replace int) (int, error) {
 
 // terminalOutput and terminalEnded are called by a.ptys.
 func (a *App) terminalOutput(out pty.Output) {
-	if a.ctx.Err() == nil {
-		a.hooks.Emit(EventTerm, out)
+	if a.ctx.Err() == nil && a.hooks.Terminal != nil {
+		a.hooks.Terminal(out)
 	}
 }
 
@@ -177,12 +177,8 @@ func (a *App) removeTerminal(id int) {
 }
 
 // AttachTerminal returns the recent output of a terminal in the app. What
-// follows comes as EventTerm.
+// follows goes to Hooks.Terminal.
 func (a *App) AttachTerminal(id int) (pty.Replay, error) { return a.ptys.Attach(id) }
-
-// DetachTerminal says that a terminal is no longer shown, but its output was up
-// to offset.
-func (a *App) DetachTerminal(id int, offset int64) { a.ptys.Detach(id, offset) }
 
 // AckTerminal says that a terminal's output has been shown up to offset. If that
 // falls too far behind, the program in it has to wait.

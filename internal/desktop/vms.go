@@ -16,18 +16,18 @@ import (
 
 // VMConfig is what the user chooses about a VM.
 type VMConfig struct {
-	Name         string `json:"name"`
-	Username     string `json:"username"`
-	UserDomain   string `json:"userDomain"` // email domain of the user, who is given access
-	Project      string `json:"project"`
-	Image        string `json:"image"`
-	ImageProject string `json:"imageProject"`
-	Region       string `json:"region"`
-	Zone         string `json:"zone"`
-	MachineType  string `json:"machineType"`
-	BootDiskGB   string `json:"bootDiskGB"`
-	Ports        string `json:"ports"`      // "local:remote,..."
-	PortLabels   string `json:"portLabels"` // "local:label,...", for those that have one
+	Name         string
+	Username     string
+	UserDomain   string // email domain of the user, who is given access
+	Project      string
+	Image        string
+	ImageProject string
+	Region       string
+	Zone         string
+	MachineType  string
+	BootDiskGB   string
+	Ports        string // "local:remote,..."
+	PortLabels   string // "local:label,...", for those that have one
 }
 
 func fromConfig(cfg config.Config) VMConfig {
@@ -109,10 +109,10 @@ func (a *App) Zones(ctx context.Context, project string) (map[string][]string, e
 
 // Image is an image a VM can be made from.
 type Image struct {
-	Project string `json:"project"`
-	Name    string `json:"name"`
-	Family  string `json:"family,omitempty"`
-	Arch    string `json:"arch,omitempty"` // such as "X86_64"; empty if not known
+	Project string
+	Name    string
+	Family  string
+	Arch    string // such as "X86_64"; empty if not known
 }
 
 func newImage(img core.Image) Image {
@@ -121,9 +121,9 @@ func newImage(img core.Image) Image {
 
 // Images are the images to choose from.
 type Images struct {
-	Own      []Image `json:"own"`              // from the project in the settings
-	Standard []Image `json:"standard"`         // published by Google and others
-	Notice   string  `json:"notice,omitempty"` // what could not be read, and why
+	Own      []Image // from the project in the settings
+	Standard []Image // published by Google and others
+	Notice   string  // what could not be read, and why
 }
 
 // Images lists the images for a new VM. If the image project in the settings
@@ -171,19 +171,19 @@ func (a *App) ImageArch(ctx context.Context, project, image string) (string, err
 
 // MachineType is a kind of machine a zone offers.
 type MachineType struct {
-	Name      string  `json:"name"`
-	CPUs      int     `json:"cpus"`
-	MemoryGB  float64 `json:"memoryGB"`
-	Arch      string  `json:"arch"`
-	HourlyUSD float64 `json:"hourlyUSD"` // an estimate; 0 if not known
-	Common    bool    `json:"common"`    // a good choice for most
+	Name      string
+	CPUs      int
+	MemoryGB  float64
+	Arch      string
+	HourlyUSD float64 // an estimate; 0 if not known
+	Common    bool    // a good choice for most
 }
 
 // MachineTypes are the machine types to choose from: the common ones, then the
 // others, each from cheap to expensive.
 type MachineTypes struct {
-	Types  []MachineType `json:"types"`
-	Notice string        `json:"notice,omitempty"` // why these are only the common ones
+	Types  []MachineType
+	Notice string // why these are only the common ones
 }
 
 // MachineTypes lists the machine types of a zone.
@@ -239,18 +239,18 @@ func regionOf(zone string) string {
 
 // VMPlan says what ApplyVM would do.
 type VMPlan struct {
-	Config    VMConfig `json:"config"`
-	Create    bool     `json:"create"`
-	Changes   []Change `json:"changes"`   // empty when creating
-	Replaces  bool     `json:"replaces"`  // it may destroy the VM and create it anew
-	HourlyUSD float64  `json:"hourlyUSD"` // an estimate for the machine; 0 if not known
+	Config    VMConfig
+	Create    bool
+	Changes   []Change // empty when creating
+	Replaces  bool     // it may destroy the VM and create it anew
+	HourlyUSD float64  // an estimate for the machine; 0 if not known
 }
 
 // Change is one setting that would change.
 type Change struct {
-	Field string `json:"field"`
-	From  string `json:"from"`
-	To    string `json:"to"`
+	Field string
+	From  string
+	To    string
 }
 
 func changesOf(p *core.VMPlan) []Change {
@@ -315,9 +315,9 @@ func (a *App) DestroyVM(name string) (int, error) {
 
 // VMInfo is what the list of VMs does not say about a VM.
 type VMInfo struct {
-	Config     VMConfig `json:"config"`
-	Password   string   `json:"password"`   // for services on the VM, such as RStudio
-	SSHCommand string   `json:"sshCommand"` // opens a shell on the VM
+	Config     VMConfig
+	Password   string // for services on the VM, such as RStudio
+	SSHCommand string // opens a shell on the VM
 }
 
 // VMInfo returns a VM's saved configuration and password.

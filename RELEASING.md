@@ -138,13 +138,13 @@ Gatekeeper-checked to begin with.
 ## The desktop app
 
 It is not part of a release yet. These build what a release would have, from
-`cmd/vmup-fluid` on a Mac, with the Wails CLI in the version `go.mod` names:
+`cmd/vmup-app` on a Mac, with the Wails CLI in the version `go.mod` names:
 
 ```bash
 wails3 task package UNIVERSAL=true VERSION=v1.2.3 \
   SIGN="Developer ID Application: NAME (TEAM)"            # bin/vmup.app
-wails3 task build GOOS=windows GOARCH=amd64 VERSION=v1.2.3   # bin/vmup-fluid.exe, also arm64
-wails3 task build GOOS=linux GOARCH=amd64 VERSION=v1.2.3     # bin/vmup-fluid, also arm64
+wails3 task build GOOS=windows GOARCH=amd64 VERSION=v1.2.3   # bin/vmup-app.exe, also arm64
+wails3 task build GOOS=linux GOARCH=amd64 VERSION=v1.2.3     # bin/vmup-app, also arm64
 ```
 
 `SIGN` names a certificate in the keychain and signs with the hardened runtime, a

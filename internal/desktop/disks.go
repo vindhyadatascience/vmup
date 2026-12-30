@@ -12,11 +12,11 @@ import (
 
 // DiskConfig describes a data disk to create or import.
 type DiskConfig struct {
-	Name    string `json:"name"`
-	Project string `json:"project"`
-	Zone    string `json:"zone"`
-	Type    string `json:"type"` // not needed to import it, and neither is SizeGB
-	SizeGB  string `json:"sizeGB"`
+	Name    string
+	Project string
+	Zone    string
+	Type    string // not needed to import it, and neither is SizeGB
+	SizeGB  string
 }
 
 func (d DiskConfig) config() config.DiskConfig {
@@ -26,10 +26,10 @@ func (d DiskConfig) config() config.DiskConfig {
 
 // DiskPlan says what CreateDisk or ResizeDisk would do.
 type DiskPlan struct {
-	Config     DiskConfig `json:"config"`
-	FromGB     int        `json:"fromGB"` // 0 when creating
-	ToGB       int        `json:"toGB"`
-	MonthlyUSD float64    `json:"monthlyUSD"` // a rough estimate; 0 if not known
+	Config     DiskConfig
+	FromGB     int // 0 when creating
+	ToGB       int
+	MonthlyUSD float64 // a rough estimate; 0 if not known
 }
 
 func newDiskPlan(p core.DiskPlan) DiskPlan {
@@ -105,16 +105,16 @@ func (a *App) DeleteDisk(name string) (int, error) {
 
 // Attachment says how AttachDisk is to attach a disk to a VM.
 type Attachment struct {
-	Disk     string `json:"disk"`
-	VM       string `json:"vm"`
-	ReadOnly bool   `json:"readOnly"`
+	Disk     string
+	VM       string
+	ReadOnly bool
 	// Mount also mounts it on the VM, now and at every boot. The rest applies
 	// only then.
-	Mount      bool   `json:"mount"`
-	MountPoint string `json:"mountPoint"` // default /mnt/disks/<disk>
-	Format     bool   `json:"format"`     // even if it has a filesystem; a blank disk is formatted anyway
-	FSType     string `json:"fsType"`     // "ext4" (the default) or "xfs"
-	Owner      string `json:"owner"`      // who is to own the mount point; empty leaves it as it is
+	Mount      bool
+	MountPoint string // default /mnt/disks/<disk>
+	Format     bool   // even if it has a filesystem; a blank disk is formatted anyway
+	FSType     string // "ext4" (the default) or "xfs"
+	Owner      string // who is to own the mount point; empty leaves it as it is
 }
 
 // AttachDisk attaches a disk to a VM. It asks first if it is to format it.

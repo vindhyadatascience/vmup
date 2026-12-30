@@ -126,8 +126,7 @@ func TestReattach(t *testing.T) {
 	v.attach()
 	v.waitFor("one")
 	seen := v.next
-	v.input("\r")
-	v.m.Detach(1, seen) // before it has shown the answer
+	v.input("\r") // whose answer it does not show
 	time.Sleep(200 * time.Millisecond)
 
 	r := v.attach()
@@ -161,10 +160,9 @@ func TestFlowControl(t *testing.T) {
 		return tm.history.end()
 	}
 	before := end()
-	v.m.Detach(1, 0)
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(stall) // which began a while ago
 	if after := end(); after < before+window {
-		t.Errorf("without a view it wrote only %d bytes", after-before)
+		t.Errorf("with a view that does nothing it wrote only %d bytes", after-before)
 	}
 
 	// The view was there after all, and finds out that it has missed something.

@@ -44,7 +44,7 @@ func TestFirstFrame(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "vmup-fluid")
+	bin := filepath.Join(dir, "vmup-app")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}

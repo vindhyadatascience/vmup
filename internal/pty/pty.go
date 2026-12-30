@@ -1,5 +1,4 @@
-// Package pty runs programs in pseudo-terminals for a terminal view elsewhere,
-// such as in a web page.
+// Package pty runs programs in pseudo-terminals for a terminal view elsewhere.
 //
 // Output is numbered by its offset, counted in bytes from the start of the
 // terminal. A view attaches, which gives it the recent output, and takes the
@@ -37,23 +36,23 @@ const (
 // Output is a piece of a terminal's output. An empty one says how far the
 // output has got.
 type Output struct {
-	ID     int    `json:"id"`
-	Offset int64  `json:"offset"` // of the first byte of Data
-	Data   []byte `json:"data"`
+	ID     int
+	Offset int64 // of the first byte of Data
+	Data   []byte
 }
 
 // Replay is the recent output of a terminal.
 type Replay struct {
-	Offset int64 `json:"offset"` // of the first byte of Data
+	Offset int64 // of the first byte of Data
 	// Restore sets up the terminal the way it was at Offset. It comes before
 	// Data and does not count for the offsets.
-	Restore []byte `json:"restore"`
-	Data    []byte `json:"data"`
+	Restore []byte
+	Data    []byte
 	// Seen is the offset up to which a view has shown the output before. The
 	// terminal must not answer queries in that part a second time.
-	Seen int64 `json:"seen"`
-	Cols int   `json:"cols"`
-	Rows int   `json:"rows"`
+	Seen int64
+	Cols int
+	Rows int
 }
 
 // ErrGone means there is no such terminal, or its program has ended.
@@ -276,17 +275,6 @@ func (m *Manager) Ack(id int, offset int64) {
 		defer t.mu.Unlock()
 		t.confirm(offset)
 		t.revive()
-		signal(t.acks)
-	}
-}
-
-// Detach is a last Ack: the view is gone.
-func (m *Manager) Detach(id int, offset int64) {
-	if t, err := m.get(id); err == nil {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		t.confirm(offset)
-		t.watched = false
 		signal(t.acks)
 	}
 }

@@ -88,26 +88,24 @@ Every command takes `--json` and `--help`. Commands that cost money or destroy s
 
 There is no download yet. To run it from source you need, besides Go and `gcloud`:
 
-- [Node.js](https://nodejs.org/) 22 or newer
 - The Wails CLI, in the version `go.mod` names:
 
   ```bash
   go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
   ```
 
-- macOS: the Xcode command line tools (`xcode-select --install`). Linux: a C compiler and the GTK 4 and WebKitGTK 6.0 development packages (`libgtk-4-dev libwebkitgtk-6.0-dev` on Debian and Ubuntu).
+- macOS: the Xcode command line tools (`xcode-select --install`). Linux: GTK 4 and OpenGL, to run it (`libgtk-4-1 libegl1 libgl1` on Debian and Ubuntu).
 
 Then, in `cmd/vmup-app`:
 
 ```bash
 wails3 task run        # build and start it
-wails3 task dev        # the same, rebuilding on changes
 wails3 task package    # macOS: bin/vmup.app, to copy to /Applications
 ```
 
-Closing the window leaves the app in the menu bar, with its terminals; quit it from there, which closes them. After changing `internal/desktop`, run `wails3 task bindings` and commit the result.
+Closing the window leaves the app in the menu bar, with its terminals; quit it from there, which closes them.
 
-To try the app or test it in a browser, with a pretend Google Cloud if you like, see [TESTING.md](TESTING.md).
+To try the app with a pretend Google Cloud, or drive and test its window, see [TESTING.md](TESTING.md).
 
 On Linux, plain `go build ./...` leaves the app's user interface out, so that it works without GTK. The tasks above add the build tag `desktop`, which includes it.
 

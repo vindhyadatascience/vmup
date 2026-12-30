@@ -11,12 +11,12 @@ import (
 
 // Question is put to the user in a dialog. Answer answers it.
 type Question struct {
-	ID      int    `json:"id"`
-	Title   string `json:"title"`
-	Text    string `json:"text,omitempty"`
-	Confirm string `json:"confirm"` // label of the button that says yes
+	ID      int
+	Title   string
+	Text    string
+	Confirm string // label of the button that says yes
 	// TypeName is what the user has to type before saying yes, if not empty.
-	TypeName string `json:"typeName,omitempty"`
+	TypeName string
 }
 
 type question struct {
@@ -112,8 +112,6 @@ func (a *App) Answer(id int, yes bool) {
 // ConfirmQuit reports whether the program may quit now. If operations or
 // terminals are running it returns false and asks the user; on yes it calls Hooks.Quit, and
 // ConfirmQuit then returns true.
-//
-//wails:ignore
 func (a *App) ConfirmQuit() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
