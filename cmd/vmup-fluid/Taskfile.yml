@@ -42,7 +42,7 @@ tasks:
     summary: Builds the app (DEV=true for a development build, which has the MCP server)
     vars:
       TAGS: '{{if ne .DEV "true"}}production{{end}}{{if ne .GOOS "darwin"}},desktop,purego{{end}}'
-      LDFLAGS: '-X main.version={{.VERSION}}{{if ne .DEV "true"}} -s -w{{if eq .GOOS "windows"}} -H windowsgui{{end}}{{end}}'
+      LDFLAGS: '-X main.version={{.VERSION}}{{if eq .DEV "true"}} -X main.appID=com.vindhyadatascience.vmup.fluid-dev{{else}} -s -w{{if eq .GOOS "windows"}} -H windowsgui{{end}}{{end}}'
     env:
       GOOS: '{{.GOOS}}'
       GOARCH: '{{.GOARCH}}'

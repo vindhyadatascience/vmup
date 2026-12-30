@@ -54,6 +54,7 @@ cloud, never with your real VMs. `FAKE=slow` keeps it reading the VMs for a whil
 `FAKE=empty` has none, `FAKE=many` has more, one with a long name, and `FAKE=setup`
 is not logged in; a login takes a few seconds there. With `FAKE=setup-fails` the first
 login fails, and `FAKE=install` has neither gcloud nor VMs. `VMUP_SIZE=800x560` in the environment sets the window's size.
+Closing that window leaves its tray icon; quit it there. With `OFFSCREEN=1` there is no icon.
 
 `go test ./cmd/vmup-fluid` also starts that window, off the screen, on the pretend
 cloud and checks the first frame it draws (`TestFirstFrame`). It is skipped where

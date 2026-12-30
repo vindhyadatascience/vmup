@@ -368,10 +368,18 @@ The title of a group is only there with its actions. The list shows 300 px and s
 `paletteList` sets its height so that the edge cuts through an action, which shows that there
 is more, and never comes right after a title.
 
-### Tray (vmup-3np.j8tr), accessibility (vmup-3np.k9ay), packaging (vmup-3np.l0pk)
+### Tray and notifications (vmup-3np.j8tr)
 
-- The tray uses the words, order (Running, Status unknown, Not running) and "…" of this page.
-  A menu bar icon has one colour, so nothing there may depend on colour:
+`tray.go`, `notify.go`; what the menu says is in `internal/desktop/tray.go`, which the React app
+uses too.
+
+![The menu of the tray icon](screens/tray.png)
+
+- Closing the window hides it, with its terminals, and the icon brings it back. Quit is in the
+  menu and in macOS's own, and asks if work or a terminal would end with it.
+- The menu uses the words and order (Running, Status unknown, Not running) of this page, with
+  the titles of the groups if there are two at least. A menu bar icon has one colour, so nothing
+  depends on colour:
 
   | Status | Shape | Words in the menu |
   | --- | --- | --- |
@@ -381,9 +389,25 @@ is more, and never comes right after a title.
   | Anything else | triangle | "training: status unknown" |
   | Login needed | triangle | "Log in to Google Cloud…" as the first item |
 
-  The icon itself is an outline with no VM running and filled with one or more, and its
-  tooltip says the number. An item that cannot be used now is disabled by the system's own
-  menu, never only painted grey, and a VM that is changing has no Start or Stop until it is done.
+- Each VM has a submenu: Browse for each open tunnel, all tunnels, Stop VM… or Start VM, and
+  Show in vmup. Stop asks in the window, which comes to the front for it. Until it is answered
+  the submenu has "Answer the Question…" instead.
+- The shapes are characters in the label, because Wails cannot mark an item's picture as a
+  template and a black one would be lost in a dark menu.
+- The icon is an outline with no VM running and filled with one or more. Its tooltip says the
+  number, but Wails has no tooltips there on macOS.
+- An item that cannot be used now is disabled by the system's own menu, never only painted grey,
+  and a VM that is changing has no Start or Stop until it is done.
+- A notification of the system says how an operation ended if the window is not in front: any
+  failure, and a success after 10 seconds or more. Its words are those of the toast, which is
+  there too when the user comes back. A click goes to the log of a failure, or else to the VM.
+- macOS asks whether vmup may notify when the first operation starts, not at launch. There is no
+  setting for it in vmup, since each system has its own.
+- Without a bundle macOS has no notifications. The app then logs "would notify: …", also on the
+  pretend cloud.
+
+### Accessibility (vmup-3np.k9ay), packaging (vmup-3np.l0pk)
+
 - Each icon button and status glyph already has an accessible name, and the order of Tab is
   that of reading: sidebar, header, strip, page. Not yet tried with a screen reader.
 - The title bar options for macOS are in `main.go`. Windows and Linux keep the system's
@@ -396,7 +420,7 @@ is more, and never comes right after a title.
 | Search or run a command | ⌘K | Ctrl+Shift+K |
 | New VM | ⌘N | Ctrl+Shift+N |
 | New terminal | ⌘T | Ctrl+Shift+T |
-| Close the terminal, also one below the overview that has the keyboard, or else the window | ⌘W | Ctrl+Shift+W |
+| Close the terminal, also one below the overview that has the keyboard, or else hide the window | ⌘W | Ctrl+Shift+W |
 | Previous or next tab | ⇧⌘[ ⇧⌘] | Ctrl+Shift+Alt+[ ] |
 | Go to a VM, in the order of the sidebar | ⌘1 to ⌘9 | Ctrl+Shift+1 to 9 |
 | Find in the terminal | ⌘F | Ctrl+Shift+F |
@@ -407,7 +431,7 @@ is more, and never comes right after a title.
 
 Outside macOS plain Ctrl belongs to the shell. Shortcuts work while a terminal has the
 keyboard, and not while a dialog is open. macOS needs the app's own menu bar (`menu.go`):
-the standard one closes the window with ⌘W, with all terminals in it.
+the standard one closes the window with ⌘W, also when a terminal is meant.
 
 ## Toolkit notes
 
@@ -450,6 +474,9 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
   from `pty.Modes`, since the terminal does not tell them.
 - The rows of a terminal are 21 high and the font's boxes 16. `WithTextEffect` stretches
   those characters. A new version of the toolkit may change the font: `boxInk` has its measures.
+- Nothing posted runs while the window is hidden, and all of it does before the first frame
+  after that. The terminal takes seconds for the output that can be waiting by then, so
+  `writeOutput` spreads it over frames; otherwise the window stays blank meanwhile.
 - A toaster shows three toasts and makes the others wait, also behind those that stay.
 
 ## Not done yet

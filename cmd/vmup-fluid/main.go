@@ -11,7 +11,8 @@
 // Set WAILS_FLUIDUI_MCP=127.0.0.1:8765 to inspect, drive and screenshot the
 // running window over MCP at http://127.0.0.1:8765/mcp (not in production
 // builds). Set VMUP_FAKE_CLOUD=1 for a pretend Google Cloud, also not in
-// production builds, and VMUP_OFFSCREEN=1 to keep the window off the screen.
+// production builds, and VMUP_OFFSCREEN=1 to keep the window off the screen,
+// without a tray icon or notifications.
 // VMUP_THEME=light or dark and VMUP_SIZE=800x560 are for screenshots.
 package main
 
@@ -37,6 +38,10 @@ import (
 // version is set by the Taskfile with -X main.version.
 var version = "dev"
 
+// appID keeps a second copy from starting. Development builds have their own,
+// so that they run beside an installed app.
+var appID = "com.vindhyadatascience.vmup"
+
 // fakeEnv is the variable that replaces Google Cloud with a pretend one.
 const fakeEnv = "VMUP_FAKE_CLOUD"
 
@@ -55,10 +60,24 @@ func main() {
 
 func run() error {
 	var (
-		app *application.App
-		win *application.WebviewWindow
+		app   *application.App
+		win   *application.WebviewWindow
+		tray  *trayIcon
+		notes *notifier
 	)
+	// Without a window on the screen, for automation, there is no icon either, and
+	// nothing to come back to once the window is closed.
+	offscreen := os.Getenv("VMUP_OFFSCREEN") == "1"
 	s := newScreen()
+	show := func() {
+		if win == nil {
+			return
+		}
+		if win.IsMinimised() {
+			win.UnMinimise()
+		}
+		win.Show().Focus()
+	}
 	hooks := desktop.Hooks{
 		Emit: func(_ string, data any) {
 			switch data := data.(type) {
@@ -68,12 +87,14 @@ func run() error {
 				s.addLines(data)
 			}
 		},
-		StateChanged: s.setState,
-		Show: func() {
-			if win != nil {
-				win.Show().Focus()
+		StateChanged: func(st desktop.State) {
+			s.setState(st)
+			if tray != nil {
+				tray.update(st)
+				notes.update(st)
 			}
 		},
+		Show:    show,
 		OpenURL: func(url string) error { return app.Browser.OpenURL(url) },
 		Quit:    func() { app.Quit() },
 	}
@@ -85,15 +106,31 @@ func run() error {
 	svc := desktop.New(c, version, hooks)
 	s.svc = svc
 
-	app = application.New(application.Options{
+	opts := application.Options{
 		Name:        "vmup",
 		Description: "Manage Google Cloud VMs and their tunnels",
-		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: offscreen},
+		ShouldQuit:  svc.ConfirmQuit,
 		OnShutdown: func() { // on macOS the process ends without Run returning
 			svc.Stop()
 			done()
 		},
-	})
+	}
+	if mode := os.Getenv(fakeEnv); mode == "" || mode == "0" {
+		opts.SingleInstance = &application.SingleInstanceOptions{
+			UniqueID:               appID,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
+		}
+	}
+	if !offscreen {
+		system := newSystemNotices(func(op int, started int64) {
+			show()
+			s.post(func() { s.showNotice(op, started) })
+		})
+		opts.Services = []application.Service{application.NewService(system)}
+		notes = &notifier{looking: func() bool { return win.IsVisible() && win.IsFocused() }, send: system.send, ask: system.ask}
+	}
+	app = application.New(opts)
 	s.setClipboard = app.Clipboard.SetText
 	s.pickPath = func(folder bool, from string) (string, error) {
 		d := app.Dialog.OpenFile().CanChooseFiles(!folder).CanChooseDirectories(folder).CanCreateDirectories(folder)
@@ -130,7 +167,7 @@ func run() error {
 			v.NextUpdate = func() time.Duration { return -1 }
 		}), window.Theme(look())),
 	}
-	if os.Getenv("VMUP_OFFSCREEN") == "1" {
+	if offscreen {
 		// Far past any display, for automation: it is not in anyone's way, and is
 		// drawn even while the screen is locked. macOS moves a window with a frame
 		// back onto the screen.
@@ -144,7 +181,19 @@ func run() error {
 	win = app.Window.NewFluidUIWindow(options)
 	win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) { svc.SetVisible(true) })
 	win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { svc.SetVisible(true) })
+	win.OnWindowEvent(events.Common.WindowHide, func(*application.WindowEvent) { svc.SetVisible(false) })
 	win.OnWindowEvent(events.Common.WindowMinimise, func(*application.WindowEvent) { svc.SetVisible(false) })
+	if !offscreen {
+		// Closing hides the window, with its terminals; the icon brings it back.
+		win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+			win.Hide()
+			e.Cancel()
+		})
+		tray = newTray(app, svc, show, func(vm string) {
+			show()
+			s.post(func() { s.go_(place{pageMachine, vm, tabOverview}) })
+		})
+	}
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		svc.SetVisible(true)
 		svc.Start()

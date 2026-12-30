@@ -1,6 +1,7 @@
 // Package desktop is the desktop app without its windows: it runs core's
 // operations in the background, keeps the state the user interface shows, and
-// says when that changes. cmd/vmup-app puts a window and a tray icon on it.
+// says when that changes. cmd/vmup-fluid and cmd/vmup-app put a window and a tray
+// icon on it.
 package desktop
 
 import (
@@ -278,7 +279,9 @@ func (a *App) snapshot() State {
 	st.Terminals = slices.Clone(a.state.Terminals)
 	st.Ops = make([]Op, 0, len(a.ops))
 	for _, o := range slices.Backward(a.ops) {
-		st.Ops = append(st.Ops, o.Op)
+		op := o.Op
+		op.asking = o.Status == OpRunning && len(o.lines) == 0 && len(a.asked) > 0
+		st.Ops = append(st.Ops, op)
 	}
 	if len(a.asked) > 0 {
 		q := a.asked[0].Question
