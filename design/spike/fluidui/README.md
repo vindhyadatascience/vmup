@@ -13,7 +13,7 @@ Run it from `cmd/vmup-fluid`:
     wails3 task shot OUT=x.png # first frame to a PNG, then quit
     wails3 task cross          # CGO_ENABLED=0 builds for macOS, Windows and Linux
 
-The design has since moved on: see [docs/design/desktop.md](../../design/desktop.md). What
+The design has since moved on: see [design/desktop.md](../../desktop.md). What
 follows is the spike as it was.
 
 ## Screenshots
