@@ -79,6 +79,32 @@ and named `vmup_<os>_<arch>.tar.gz`:
 
 Extract the archive and place the `vmup` binary anywhere on your `PATH`.
 
+## Desktop app
+
+The [desktop app](../usage/desktop-app.md) is not part of the releases yet. Signed
+downloads will come with a later release. Until then you can build it from source. You need:
+
+- [Go](https://go.dev/dl/) and the [`gcloud` CLI](prerequisites.md)
+- The Wails CLI:
+
+    ```bash
+    go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+    ```
+
+- On macOS, the Xcode command line tools (`xcode-select --install`). On Linux, GTK 4 and
+  OpenGL (`libgtk-4-1 libegl1 libgl1` on Debian and Ubuntu).
+
+Then build and start it:
+
+```bash
+git clone https://github.com/vindhyadatascience/vmup.git
+cd vmup/cmd/vmup-app
+wails3 task run
+```
+
+On macOS, `wails3 task package` makes `bin/vmup.app`, which you can copy to
+`/Applications`.
+
 ## From source
 
 Requires [Go](https://go.dev/dl/):

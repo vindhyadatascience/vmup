@@ -6,8 +6,8 @@ the RStudio link" and it does. This works through the
 speak, on the subscription you already have. No API key is needed.
 
 The assistant starts `vmup mcp` on your computer. It uses your own `gcloud` login and
-the same VMs, disks and settings as the vmup you run yourself, and both can be open at
-once.
+the same VMs, disks and settings as the vmup you run yourself, in the terminal or as the
+[desktop app](desktop-app.md), and both can be open at once.
 
 ## Set up
 

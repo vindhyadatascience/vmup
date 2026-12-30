@@ -43,6 +43,9 @@ covers RStudio, Jupyter, Shiny, and most development servers.
 The instance list shows the live tunnel count next to each running VM, and the status
 screen lists each tunnel's local URL.
 
+In the [desktop app](desktop-app.md#tunnels), each tunnel has its own **Open** and
+**Close**, and **Browse** opens the service in your browser.
+
 ## Interactive SSH
 
 Press ++c++ on a running instance to open a full SSH session through IAP. The TUI
@@ -56,9 +59,10 @@ vmup can also open the session in a new window of a terminal program you have
 installed:
 
 - In the TUI, press ++shift+c++ to use your preferred terminal.
-- In the desktop app, **More → Open in Another Terminal** lists them, the preferred
-  one first. (**Terminal** opens the session in the app itself.) **More → Open Shell
-  through Tunnel** uses the preferred terminal, and connects with plain `ssh` through a [transfer tunnel](#using-scp-rsync-and-sftp-directly).
+- In the [desktop app](desktop-app.md#terminals), **⋯ → Open in another terminal** lists
+  them, the preferred one first. (**Open terminal** opens the session in the app itself.)
+  **⋯ → Open shell through a tunnel** uses the preferred terminal, and connects with plain
+  `ssh` through a [transfer tunnel](#using-scp-rsync-and-sftp-directly).
 - On the command line, use `vmup ssh NAME --in ghostty`, or `--in preferred`.
 
 These are supported, by the name `--in` and the [settings](settings.md#terminal) take:
@@ -91,6 +95,9 @@ This takes the same IAP path as SSH, so it needs no extra setup — the
 `roles/iap.tunnelResourceAccessor` grant and the firewall rule that already
 allow you to connect also allow you to copy. `--recurse` is applied
 automatically when the local path is a directory.
+
+The desktop app does the same on a VM's [**Files** tab](desktop-app.md#files), where you
+can also drop a file or folder.
 
 ## Using scp, rsync, and sftp directly
 

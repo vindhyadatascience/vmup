@@ -204,3 +204,10 @@
 .md-header .md-header__title {
   margin-left: 0 !important;
 }
+
+/* Screenshots of the desktop app: their background is close to the page's, so
+   they need an edge */
+.md-typeset img.vmup-shot {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.4rem;
+}
