@@ -71,6 +71,7 @@ type screen struct {
 	form    *vmForm
 	files   map[string]*filesForm
 	setting *settingsForm
+	find    *fluidui.Property[string] // which data disks are listed
 
 	theming   *theming
 	toasts    *fluidui.Toaster
@@ -97,6 +98,7 @@ func newScreen() *screen {
 		logs: map[int][]desktop.Line{}, infos: map[string]desktop.VMInfo{}, unread: map[string]string{}, dismissed: map[int]bool{},
 		at: place{page: pageWelcome}, tabs: map[string]string{}, op: map[string]int{}, files: map[string]*filesForm{},
 		regions: map[string]any{}, terms: map[int]*termView{}, width: 1040, height: 700, last: map[string]int{}, widths: map[string]float64{},
+		find: fluidui.NewProperty(""),
 	}
 }
 

@@ -403,7 +403,11 @@ func describeMachine(t desktop.MachineType) string {
 // vmField is field for one that can say what is wrong with it, in place of its hint
 // and until its value changes.
 func (s *screen) vmField(f *vmForm, id, label, hint string, control el) el {
-	problem := f.problems[id]
+	return s.noteField(f.problems[id], id, label, hint, control)
+}
+
+// noteField is a field that shows problem, if that is not empty, in place of its hint.
+func (s *screen) noteField(problem *fluidui.Property[string], id, label, hint string, control el) el {
 	e := field(id, label, "", control.Invalid(problem.Get() != ""))
 	var notes []el
 	if hint != "" {

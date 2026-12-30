@@ -236,16 +236,36 @@ off the screen does not have.
 
 ### Data disks (vmup-3np.f4dk)
 
-`disks.go`. [disks](screens/light-1040x700/disks.png),
+`disks.go`, `diskforms.go`. [disks](screens/light-1040x700/disks.png),
+[disks-many](screens/light-1040x700/disks-many.png),
 [disk-new](screens/light-1040x700/disk-new.png),
+[disk-new-wrong](screens/light-1040x700/disk-new-wrong.png),
+[disk-review](screens/light-1040x700/disk-review.png),
+[disk-busy](screens/light-1040x700/disk-busy.png),
+[disk-import](screens/light-1040x700/disk-import.png),
 [disk-attach](screens/light-1040x700/disk-attach.png),
 [disk-larger](screens/light-1040x700/disk-larger.png),
 [disk-detach](screens/light-1040x700/disk-detach.png)
 
-- One row per disk: name, size, type and zone, and where it is attached. The likely next
+- One row per disk: name, size, type, zone and project, and where it is attached or what is
+  wrong with it, such as "Not found in Google Cloud". The likely next
   step, Attach… or Detach…, is a button; Make larger…
   and Delete… are in ⋯. An attached disk cannot be deleted.
+- While something is done to a disk its row says what, with the last line of the log, Show log
+  and Cancel in place of the other buttons. One that is being created or imported has a row
+  on top.
+- From six disks on there is a filter, by words or by property (`zone:us-east1`, `vm:analysis`).
 - Dialogs, since they are short. In a small window their fields scroll and the buttons stay.
+  Creating and enlarging are reviewed with the price by the month; Back returns to the form
+  as it was left. The review does not give its button the keyboard, so that Enter twice does
+  not create a disk.
+- `dialogForm` says what is wrong at the field, as in the VM form. While a dialog is checking,
+  its buttons other than Cancel are disabled and a spinner is beside them.
+- Region and zone are chosen from what the project offers; the zone is typed if that cannot
+  be read.
+- A disk that other VMs share can only be attached read only, so Access is fixed and says why.
+  Attach… starts from the disk, or from a VM's page, ⋯ or the palette. Detach disk… in a VM's
+  ⋯ takes one or all of its disks.
 
 ### Terminals and files (vmup-3np.h6tm)
 
@@ -352,6 +372,10 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - New widgets have no size until the next layout, and a press misses them. `render` ends
   with a layout if it built any.
 - Children of a scroll area shrink to fit unless they are `NoShrink`.
+- A dialog finds its row of buttons by itself only if there is nothing else in the row, and
+  without it Enter does not press the primary button. `openDialog` names the row.
+- An ID made of a name of the user's needs a separator that no such name can have: a disk
+  "data" with a button `disk-data-log` would clash with a disk "data-log". It is a dot.
 - Options of a select need unique, nonempty values, or the whole page stays empty.
 - An alert dialog holds only buttons. With a field in it, use a dialog.
 - A terminal draws its focus ring outside its bounds. The boxes in `terminal.go` clip it,

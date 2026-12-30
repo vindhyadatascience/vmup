@@ -59,8 +59,13 @@ func (s *screen) actions() []action {
 				s.start("Could not start "+name, func() (int, error) { return s.svc.StartVM(name) })
 			})
 		}
+		add("Attach disk…", "", lucide.HardDrive, busy || !run, func() { s.attachDisk(name, "") })
+		add("Detach disk…", "", lucide.HardDrive, busy || len(vm.Disks) == 0, func() { s.detachFrom(name) })
 		add("Edit…", "", lucide.Pencil, busy, func() { s.openForm(name) })
 		add("Destroy…", "", lucide.Trash, busy, func() { s.start("Could not destroy "+name, func() (int, error) { return s.svc.DestroyVM(name) }) })
+	}
+	if s.at.page == pageDisks {
+		out = append(out, s.diskActions()...)
 	}
 	for i, vm := range s.machines() {
 		shortcut := ""
