@@ -1,0 +1,37 @@
+# Settings of "wails3 dev", which the Taskfile's dev task runs.
+version: '3'
+
+# No web frontend to serve. Files replaced on saving count as changed too.
+native: true
+
+dev_mode:
+  # The repository, to notice changes in internal too. The commands run there.
+  root_path: ../..
+  log_level: warn
+  debounce: 500
+  ignore:
+    # No directories: a rule also matches the ones above the repository, and
+    # would then ignore every change. For the same reason git_ignore is off.
+    file:
+      - "*_test.go"
+    # Patterns are matched against the whole path.
+    watched_extension:
+      - "*.go"
+      - "*/go.mod"
+      - "*/go.sum"
+      - "*/cmd/vmup-app/build/tray*.png"
+    git_ignore: false
+  executes:
+    # If this fails, the app that is running stays.
+    - cmd: wails3 task -dir cmd/vmup-app build DEV=true
+      type: blocking
+    # Not through a task, which would end before the app does.
+    - command: [./bin/vmup-app]
+      dir: cmd/vmup-app
+      env:
+        VMUP_DEV_LOOP: "1"
+      type: primary
+      # Time to cancel what is running and remove the pretend cloud's files.
+      shutdown_timeout: 5s
+      # Quitting the app ends wails3 dev.
+      exit_policy: shutdown

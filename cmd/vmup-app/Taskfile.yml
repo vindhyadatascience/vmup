@@ -8,6 +8,9 @@ version: '3'
 #   wails3 task package  macOS: bin/vmup.app, signed ad hoc. UNIVERSAL=true for Apple
 #                        and Intel, SIGN="Developer ID Application: ..." to release it
 #   wails3 task run      build and start it
+#   wails3 task dev      the same, and again whenever the Go code changes. FAKE=1 (or
+#                        slow, ...) for the pretend cloud, MCP=127.0.0.1:8765 for the
+#                        MCP server
 #   wails3 task mcp      start it with its MCP server on MCP=127.0.0.1:8765, to
 #                        inspect, drive and screenshot the window from an agent
 #   wails3 task fake     the same on a pretend Google Cloud, with invented VMs and
@@ -21,7 +24,7 @@ version: '3'
 # VERSION=1.2.3 sets the version, which is otherwise taken from git. GOOS and GOARCH
 # build for another system. Only macOS needs a C compiler, and a Mac.
 #
-# OFFSCREEN=1 keeps the window of fake off the screen, where it is drawn even while
+# OFFSCREEN=1 keeps the window of fake and dev off the screen, where it is drawn even while
 # the screen is locked. THEME=light or dark draws the window that way whatever the desktop is.
 
 vars:
@@ -33,8 +36,6 @@ vars:
   VERSION:
     sh: 'echo "{{.VERSION}}" | grep . || git describe --tags --always --dirty 2>/dev/null || echo dev'
   BINARY: '{{.BIN_DIR}}/{{.APP_NAME}}{{if eq .GOOS "windows"}}.exe{{end}}'
-  FAKE: '{{.FAKE | default "1"}}'
-  MCP: '{{.MCP | default "127.0.0.1:8765"}}'
 
 tasks:
   build:
@@ -88,8 +89,24 @@ tasks:
         vars: {DEV: "true"}
       - VMUP_THEME={{.THEME}} ./{{.BINARY}}
 
+  dev:
+    summary: Runs a development build, rebuilding and restarting it when the Go code changes (see build/config.yml)
+    vars:
+      # The CLI of the version in go.mod: older ones miss files that an editor replaces.
+      WAILS:
+        sh: go list -m -f '{{"{{.Path}}/cmd/wails3@{{.Version}}"}}' github.com/wailsapp/wails/v3
+    env:
+      VMUP_FAKE_CLOUD: '{{.FAKE | default .VMUP_FAKE_CLOUD}}'
+      VMUP_OFFSCREEN: '{{.OFFSCREEN | default .VMUP_OFFSCREEN}}'
+      VMUP_THEME: '{{.THEME | default .VMUP_THEME}}'
+      WAILS_FLUIDUI_MCP: '{{.MCP | default .WAILS_FLUIDUI_MCP}}'
+    cmds:
+      - go run {{.WAILS}} dev
+
   mcp:
     summary: Starts a development build with its MCP server at http://MCP/mcp
+    vars:
+      MCP: '{{.MCP | default "127.0.0.1:8765"}}'
     cmds:
       - task: build
         vars: {DEV: "true"}
@@ -98,6 +115,9 @@ tasks:
 
   fake:
     summary: Starts a development build on a pretend Google Cloud, with its MCP server at http://MCP/mcp
+    vars:
+      FAKE: '{{.FAKE | default "1"}}'
+      MCP: '{{.MCP | default "127.0.0.1:8765"}}'
     cmds:
       - task: build
         vars: {DEV: "true"}

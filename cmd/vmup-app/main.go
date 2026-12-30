@@ -14,6 +14,7 @@
 // production builds, and VMUP_OFFSCREEN=1 to keep the window off the screen,
 // without a tray icon or notifications.
 // VMUP_THEME=light or dark and VMUP_SIZE=800x560 are for screenshots.
+// VMUP_DEV_LOOP=1, which "wails3 task dev" sets, makes SIGTERM quit without asking.
 package main
 
 import (
@@ -21,9 +22,11 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -124,6 +127,16 @@ func run() error {
 		notes = &notifier{looking: func() bool { return win.IsVisible() && win.IsFocused() }, send: system.send, ask: system.ask}
 	}
 	app = application.New(opts)
+	if os.Getenv("VMUP_DEV_LOOP") == "1" {
+		// The next build waits for this one to end, and nobody may be there to answer.
+		restart := make(chan os.Signal, 1)
+		signal.Notify(restart, syscall.SIGTERM)
+		go func() {
+			<-restart
+			svc.Stop() // after which ConfirmQuit does not ask
+			app.Quit()
+		}()
+	}
 	s.setClipboard = app.Clipboard.SetText
 	s.pickPath = func(folder bool, from string) (string, error) {
 		d := app.Dialog.OpenFile().CanChooseFiles(!folder).CanChooseDirectories(folder).CanCreateDirectories(folder)
