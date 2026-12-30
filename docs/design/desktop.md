@@ -168,7 +168,7 @@ Every page has these, and the port must keep them:
 | --- | --- | --- |
 | Loading | Placeholder rows in the sidebar and "Reading your VMs…"; This computer already works | [loading](screens/light-1040x700/loading.png) |
 | Empty | What goes here and its primary button | [empty](screens/light-1040x700/empty.png) |
-| Not set up | Three steps, the first open one has the button | [setup](screens/light-1040x700/setup.png) |
+| Not set up | Three steps, the first open one has the button, and says it if its login failed | [setup](screens/light-1040x700/setup.png), [setup-failed](screens/light-1040x700/setup-failed.png) |
 | Login ran out | Banner over the whole page with Log in; everything else stays usable. After the first of two logins it says so, "Logged in to Google Cloud.", and what the second is for | [login-notice](screens/light-1040x700/login-notice.png) |
 | Login done | The banner goes away; only then a toast says it | [login-done](screens/light-1040x700/login-done.png) |
 | Working | Half circle and "Starting…", banner with the last line of the log, Show log and Cancel; "1 running" at Activity | [vm-busy](screens/dark-1040x700/vm-busy.png) |
@@ -333,12 +333,29 @@ off the screen does not have.
 ### Setup, login and settings (vmup-3np.i7st)
 
 `settings.go`. [setup](screens/light-1040x700/setup.png),
-[settings](screens/light-1040x700/settings.png)
+[settings](screens/light-1040x700/settings.png),
+[setup-install](screens/light-1040x700/setup-install.png),
+[setup-waiting](screens/light-1040x700/setup-waiting.png),
+[setup-failed](screens/light-1040x700/setup-failed.png),
+[settings-wrong](screens/light-1040x700/settings-wrong.png),
+[settings-folder](screens/light-1040x700/settings-folder.png)
 
-- Setup takes the whole window until it is done, with a way past it.
+- Setup takes the whole window until it is done, with a way past it: "Show my VMs anyway",
+  or "Set up later" if there are none. ⌘, works there too, since the VMs may be in another
+  data folder. Once all was set up, a login that runs out has only the banner, so that it
+  does not cover the terminals.
+- Check again says so if gcloud is still not there.
+- While a login waits for the browser there are Cancel and Copy link, for a browser that
+  did not open. A failed one says at its step what gcloud reported, with Show log, and has
+  no toast.
 - Wide: what is about the app at the left, what is about VMs and files at the right.
 - Choices in Settings apply at once. Typed values have a Save button that is enabled only
-  when there is something to save.
+  when there is something to save; Enter does the same. What is wrong is said at the field.
+- The theme is kept in `settings.json`. `VMUP_THEME` goes before it, for pictures.
+- Change… shows what is in the old and the new data folder, by name, and asks whether to
+  move it along or leave it behind, and what that means. If a name is taken in the new
+  folder, it says which, and only leaving is possible. The app does not ask again after
+  that, unless what is there has changed since.
 
 ### Command palette (all)
 
@@ -438,7 +455,6 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 ## Not done yet
 
 - Between 900 and 1359 wide, forms are one column of 640 with room to the right.
-- The theme chosen in Settings is not remembered; core has no setting for it (vmup-3np.i7st).
 - Only macOS was looked at closely. On Linux the first frame is checked by CI, drawn in
   software. For Windows the app is only compiled.
 - The sidebar has a fixed width and cannot be hidden except with Only the terminal.
@@ -454,7 +470,8 @@ invented, and look at each before committing it:
     TMPDIR=/tmp/vmup-demo VMUP_SIZE=800x560 wails3 task fake THEME=dark OFFSCREEN=1 FAKE=many
 
 Then drive the window over MCP. `FAKE` is `1` if left out, or `slow` (loading), `empty`,
-`many` or `setup`. In terminals run only commands that show nothing of the computer, such
+`many`, `setup` (not logged in; logging in takes four seconds), `setup-fails` (the first
+login fails) or `install` (no gcloud and no VMs). In terminals run only commands that show nothing of the computer, such
 as `cal`; `ls -l` shows the user's name.
 
 ## Round log

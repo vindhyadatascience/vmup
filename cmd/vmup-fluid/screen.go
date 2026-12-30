@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/window"
 
+	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 	"github.com/vindhyadatascience/vmup/internal/pty"
 )
@@ -67,7 +68,8 @@ type screen struct {
 	reveal  bool              // the password is shown
 	split   bool              // two terminals side by side
 	zen     bool              // the terminal has the window to itself
-	nosetup bool              // the user would rather see the VMs than set up
+	nosetup bool              // setup is done, or the user would rather see the VMs
+	checked bool              // the user has checked again whether gcloud is there
 	scroll  bool              // the sidebar is to show the VM
 	form    *vmForm
 	files   map[string]*filesForm
@@ -137,7 +139,7 @@ func (s *screen) attach(v *window.View, theme string) {
 	s.mu.Lock()
 	s.view, s.ui = v, v.UI
 	s.mu.Unlock()
-	s.theming = newTheming(v, theme)
+	s.theming = newTheming(v, cmp.Or(theme, s.svc.State().Settings.Theme, core.ThemeSystem))
 	v.UI.OnKey = s.shortcut
 	v.OnThemeFrame = func(fluidui.Theme) { s.post(s.render) }
 	s.post(func() { s.takeLines(s.svc.Lines()) }) // what came before there was a view
@@ -256,6 +258,9 @@ func (s *screen) setState(st desktop.State) {
 			return
 		}
 		s.state = st
+		if st.Preflight != nil && st.Preflight.Ready {
+			s.nosetup = true // a login that runs out later has only the banner
+		}
 		s.dropLogs()
 		s.announce(old)
 		s.syncTerminals()
@@ -318,7 +323,7 @@ func (s *screen) announce(old desktop.State) {
 		if i >= 0 && old.Ops[i].Status != desktop.OpRunning || i < 0 && old.Seq == 0 {
 			continue // it had ended before; one that is over at once is never seen running
 		}
-		if o.Login != "" && (s.noticed() || s.needsSetup() && o.Status == desktop.OpDone) {
+		if o.Login != "" && (s.noticed() || s.needsSetup()) {
 			continue // the banner, or the list of steps, says it
 		}
 		switch {
@@ -465,6 +470,9 @@ func (s *screen) lastLine(op int) string {
 }
 
 func (s *screen) go_(to place) {
+	if s.needsSetup() {
+		s.nosetup = true // which would cover it
+	}
 	if to.page == pageMachine {
 		if to.tab == "" {
 			to.tab = cmp.Or(s.tabs[to.vm], tabOverview)

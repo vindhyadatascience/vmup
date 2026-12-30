@@ -449,6 +449,11 @@ export interface Settings {
      * AutomaticTerminal is the name of the automatic choice.
      */
     "automaticTerminal": string;
+
+    /**
+     * "light", "dark", or empty for the same as the computer
+     */
+    "theme": string;
 }
 
 /**

@@ -87,6 +87,7 @@ type App struct {
 	ops      []*operation
 	pending  []Line // log lines not yet emitted
 	asked    []*question
+	dirPlan  *DataDirPlan // what PlanDataDir said last
 	nextID   int
 	visible  bool
 	readAt   time.Time // when the VMs were last read

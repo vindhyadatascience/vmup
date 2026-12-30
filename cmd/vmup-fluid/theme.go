@@ -8,6 +8,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/skins"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/window"
+
+	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
 // The design tokens. docs/design/desktop.md explains them; keep the two in step.
@@ -167,9 +169,6 @@ func (skin) OwnsSelectionIndicator(kind fluidui.Kind) bool {
 	return kind == fluidui.TabKind || kind == fluidui.ToggleGroupKind
 }
 
-// themeModes are what the user can choose; the first follows the desktop.
-var themeModes = []string{"system", "light", "dark"}
-
 // theming keeps the window's theme: the desktop's, or the one the user chose.
 type theming struct {
 	view  *window.View
@@ -186,8 +185,8 @@ func newTheming(v *window.View, mode string) *theming {
 
 func (t *theming) apply() {
 	p, family := t.prefs, look()
-	if t.mode == "light" || t.mode == "dark" {
-		p.Dark, p.Known = t.mode == "dark", p.Known|fluidui.PreferenceColorScheme
+	if t.mode == core.ThemeLight || t.mode == core.ThemeDark {
+		p.Dark, p.Known = t.mode == core.ThemeDark, p.Known|fluidui.PreferenceColorScheme
 	}
 	t.view.Theme = fluidui.PreferenceTheme(family.Light, family.Dark, p, fluidui.PreferenceColorScheme|fluidui.PreferenceHighContrast)
 }

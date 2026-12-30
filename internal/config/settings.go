@@ -26,6 +26,10 @@ type Settings struct {
 	// for the automatic choice.
 	Terminal string `json:"terminal,omitempty"`
 
+	// Theme is "light" or "dark" for the desktop app to look that way whatever
+	// the computer does. Empty means the same as the computer.
+	Theme string `json:"theme,omitempty"`
+
 	// TailscaleSecret names the Secret Manager secret new VMs join a tailnet
 	// with, as projects/PROJECT/secrets/NAME. Empty means no Tailscale.
 	TailscaleSecret string `json:"tailscale_secret,omitempty"`

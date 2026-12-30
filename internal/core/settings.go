@@ -19,16 +19,26 @@ type Settings struct {
 	// Terminal is the ID of the preferred terminal program, or "" for the
 	// automatic choice. It may have been uninstalled since it was set.
 	Terminal string
+	// Theme is how the desktop app looks: ThemeLight, ThemeDark, or "" for the
+	// same as the computer.
+	Theme string
 	// TailscaleSecret names the Secret Manager secret new VMs join a tailnet
 	// with, as projects/PROJECT/secrets/NAME, or "" for no Tailscale.
 	TailscaleSecret string
 }
 
+// The themes to choose from. ThemeSystem is stored as the empty string.
+const (
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+)
+
 // GetSettings returns the settings in force.
 func GetSettings() Settings {
 	s := config.LoadSettings()
 	return Settings{DataDir: config.DataDir(), ImageProject: s.EffectiveImageProject(), Terminal: s.Terminal,
-		TailscaleSecret: s.TailscaleSecret}
+		Theme: s.Theme, TailscaleSecret: s.TailscaleSecret}
 }
 
 // secretName is a secret's resource name. The parts go into the VM's startup
@@ -52,6 +62,20 @@ func SetImageProject(project string) error {
 	project = strings.TrimSpace(project)
 	s := config.LoadSettings()
 	s.ImageProject = &project
+	return config.SaveSettings(s)
+}
+
+// SetTheme sets Settings.Theme.
+func SetTheme(theme string) error {
+	switch theme {
+	case ThemeLight, ThemeDark:
+	case ThemeSystem, "":
+		theme = ""
+	default:
+		return &InvalidConfigError{Field: "theme", Reason: fmt.Sprintf("%q is not system, light or dark", theme)}
+	}
+	s := config.LoadSettings()
+	s.Theme = theme
 	return config.SaveSettings(s)
 }
 

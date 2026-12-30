@@ -43,8 +43,17 @@ type Cloud struct {
 	// ReadDelay is how long reading the VMs takes, to see a front end wait for
 	// them. Set it before the first.
 	ReadDelay time.Duration
+	// LoginTime is how long a login takes, as if the user were busy in the
+	// browser, and FailLogins how many of the next ones fail. Set them before
+	// the first. They have no effect on Windows.
+	LoginTime  time.Duration
+	FailLogins int
+	// NoGCloud is whether the gcloud command line is missing. Set it before the
+	// first operation.
+	NoGCloud bool
 
 	mu     sync.Mutex
+	home   string
 	logins map[core.AuthKind]bool
 	vms    map[key]*instance
 	disks  map[key]*disk
@@ -94,6 +103,7 @@ func NewEmpty(home, frontEnd string) (*core.Core, *Cloud, error) {
 	}
 	c := &Cloud{
 		Delay:  time.Second,
+		home:   home,
 		logins: map[core.AuthKind]bool{core.AuthLogin: true, core.AuthADC: true},
 		vms:    map[key]*instance{},
 		disks:  map[key]*disk{},
@@ -169,13 +179,24 @@ func (c *Cloud) AddDisk(d config.DiskConfig, users map[string]string) error {
 func (c *Cloud) SetLogin(kind core.AuthKind, yes bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !yes {
+		_ = os.Remove(c.loginFile(kind))
+	}
 	c.logins[kind] = yes
 }
 
 func (c *Cloud) hasLogin(kind core.AuthKind) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.logins[kind] { // a login that takes time leaves a file when it is done
+		_, err := os.Stat(c.loginFile(kind))
+		c.logins[kind] = err == nil
+	}
 	return c.logins[kind]
+}
+
+func (c *Cloud) loginFile(kind core.AuthKind) string {
+	return filepath.Join(c.home, ".logged-in-"+string(kind))
 }
 
 // wait takes part of Delay, or until ctx is done.
@@ -195,7 +216,7 @@ func failure(name string) error {
 	return nil
 }
 
-func (*Cloud) Installed() bool                  { return true }
+func (c *Cloud) Installed() bool                { return !c.NoGCloud }
 func (c *Cloud) HasAuth(_ context.Context) bool { return c.hasLogin(core.AuthLogin) }
 func (c *Cloud) HasADC(_ context.Context) bool  { return c.hasLogin(core.AuthADC) }
 
