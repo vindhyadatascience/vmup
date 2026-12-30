@@ -12,6 +12,7 @@ import (
 
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
+	"github.com/vindhyadatascience/vmup/internal/fakecloud"
 )
 
 // testForm is a form with all there is to choose from read.
@@ -301,5 +302,23 @@ func TestAlsoUses(t *testing.T) {
 	}
 	if got := s.alsoUses(testForm(""), f.ports[0]); got != "a" {
 		t.Errorf("8787 is used by %q, want a", got)
+	}
+}
+
+// The review warns before a VM is replaced, and only then.
+func TestReviewBootDisk(t *testing.T) {
+	s := cloudScreen(t, func(*fakecloud.Cloud) {})
+	for size, replaces := range map[string]bool{"50": false, "10": true} {
+		s.form = testForm("analysis")
+		s.form.name.Set("analysis")
+		s.form.disk.Set(size)
+		s.go_(place{page: pageForm, vm: "analysis"})
+		s.reviewForm()
+		until(t, s, "the review", func() bool { return s.has("plan-ok") })
+		if s.has("plan-replaces") != replaces {
+			t.Errorf("%s GB: the review warns: %v, want %v", size, !replaces, replaces)
+		}
+		s.closeDialog()
+		s.ui.Flush()
 	}
 }

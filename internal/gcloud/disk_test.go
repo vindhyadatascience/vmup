@@ -23,3 +23,14 @@ func TestParseBlkid(t *testing.T) {
 		}
 	}
 }
+
+func TestParseBootDisk(t *testing.T) {
+	const url = "https://www.googleapis.com/compute/v1/projects/p/zones/z/disks/"
+	name, err := parseBootDisk([]byte(`{"disks": [{"source": "` + url + `data"}, {"boot": true, "source": "` + url + `vm"}]}`))
+	if err != nil || name != "vm" {
+		t.Errorf("got %q, %v", name, err)
+	}
+	if name, err := parseBootDisk([]byte(`{"disks": [{"source": "` + url + `data"}]}`)); err == nil {
+		t.Errorf("got %q without a boot disk", name)
+	}
+}

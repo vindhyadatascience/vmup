@@ -65,6 +65,7 @@ type key struct{ project, name string }
 type instance struct {
 	status string
 	zone   string
+	bootGB int
 }
 
 type disk struct {
@@ -156,7 +157,7 @@ func (c *Cloud) AddVM(name, machine, ports, status string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.vms[key{Project, name}] = &instance{status: status, zone: zone}
+	c.vms[key{Project, name}] = &instance{status: status, zone: zone, bootGB: 20}
 	return nil
 }
 
@@ -360,6 +361,39 @@ func (c *Cloud) DetachDisk(ctx context.Context, vm config.Config, name string) e
 	return nil
 }
 
+// BootDisk returns a VM's boot disk, which is not among the disks.
+func (c *Cloud) BootDisk(_ context.Context, vm config.Config) (string, int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := c.vms[key{vm.ProjectID, vm.VMName}]
+	if i == nil || i.zone != vm.Zone {
+		return "", 0, fmt.Errorf("%w: %s", gcloud.ErrInstanceNotFound, vm.VMName)
+	}
+	return vm.VMName, i.bootGB, nil
+}
+
+// GrowDisk grows boot disks, which are named after their VMs.
+func (c *Cloud) GrowDisk(ctx context.Context, vm config.Config, name string, sizeGB int) error {
+	if err := c.wait(ctx, 0.5); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := c.vms[key{vm.ProjectID, name}]
+	if i == nil {
+		return fmt.Errorf("%w: %s", gcloud.ErrDiskNotFound, name)
+	}
+	if sizeGB < i.bootGB {
+		return fmt.Errorf("disk %s cannot shrink", name)
+	}
+	i.bootGB = sizeGB
+	return nil
+}
+
+func (c *Cloud) GrowRootFilesystem(ctx context.Context, _ config.Config) error {
+	return c.wait(ctx, 0.2)
+}
+
 const devicePrefix = "/dev/disk/by-id/google-"
 
 func (c *Cloud) FindDiskDevice(ctx context.Context, _ config.Config, name string, _ func(int)) (string, error) {
@@ -533,8 +567,18 @@ func (w *workspace) Apply(ctx context.Context) error {
 	w.cloud.mu.Lock()
 	defer w.cloud.mu.Unlock()
 	if vm != nil {
-		if k := (key{vm.ProjectID, vm.VMName}); w.cloud.vms[k] == nil {
-			w.cloud.vms[k] = &instance{status: "RUNNING", zone: vm.Zone}
+		k := key{vm.ProjectID, vm.VMName}
+		bootGB, err := strconv.Atoi(vm.BootDiskSize)
+		if err != nil {
+			return err
+		}
+		// Another boot disk size or zone means another VM, as it does to the
+		// real thing.
+		if old := w.cloud.vms[k]; old == nil || old.bootGB != bootGB || old.zone != vm.Zone {
+			if _, err := os.Stat(filepath.Join(w.dir, "keep_vm_override.tf")); err == nil && old != nil {
+				return errors.New("Error: Instance cannot be destroyed: it has lifecycle.prevent_destroy set")
+			}
+			w.cloud.vms[k] = &instance{status: "RUNNING", zone: vm.Zone, bootGB: bootGB}
 		}
 	} else if old := w.cloud.disks[key{d.ProjectID, d.Name}]; old != nil {
 		old.sizeGB = d.SizeGB

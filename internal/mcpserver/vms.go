@@ -70,7 +70,7 @@ type vmSettings struct {
 	MachineType  string `json:"machine_type,omitempty" jsonschema:"see machine_type_list; default for a new VM: e2-highmem-2"`
 	Image        string `json:"image,omitempty" jsonschema:"the boot image's name, from image_list; required for a new VM"`
 	ImageProject string `json:"image_project,omitempty" jsonschema:"the project image_list gives for the image; required for a new VM"`
-	BootDiskGB   int    `json:"boot_disk_gb,omitempty" jsonschema:"default for a new VM: 20"`
+	BootDiskGB   int    `json:"boot_disk_gb,omitempty" jsonschema:"default for a new VM: 20; an existing VM's disk grows in place and cannot shrink again without recreating the VM"`
 	PortMapping  string `json:"port_mapping,omitempty" jsonschema:"tunnels as comma-separated local:remote ports, or none; default for a new VM: 8787:8787, for RStudio"`
 	Username     string `json:"username,omitempty" jsonschema:"account on the VM; default: the name in the user's Google account"`
 	UserDomain   string `json:"user_domain,omitempty" jsonschema:"email domain of the Google account allowed to connect; default: the user's own"`

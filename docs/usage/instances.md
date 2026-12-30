@@ -90,3 +90,13 @@ rules, then deletes the local state directory under `~/.vmup/projects/<vm-name>/
 Press ++e++ to edit a VM's configuration. vmup reopens the launch form pre-filled with
 the current values; on submit it re-runs `terraform apply` to reconcile the changes.
 Changing the machine type requires the VM to restart.
+
+Before anything happens vmup lists what would change and asks you to confirm.
+
+A larger **boot disk size** grows the disk in place, keeping the VM and its files. The
+filesystem grows as well if the VM is running; otherwise it should grow the next time the
+VM starts.
+
+!!! warning "A boot disk cannot shrink"
+    A smaller size means destroying the VM and creating it anew, which loses everything on
+    its boot disk. vmup says so and asks for that explicitly.

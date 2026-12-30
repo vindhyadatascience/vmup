@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +43,8 @@ type App struct {
 
 	// For confirmation prompts
 	confirmForm      *huh.Form
+	vmPlan           *core.VMPlan // what the VM form would do; nil until known
+	vmPlanErr        error
 	confirmValue     *bool
 	confirmNameValue *string
 
@@ -751,18 +755,9 @@ func (a App) updateConfig(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Review/confirm before running terraform apply, so a stray Enter on the
 		// last field can't launch (or update) a VM without an explicit yes.
 		a.activeConfig = msg.(configDoneMsg).cfg
-		title := "Create this VM?"
-		if a.editMode {
-			title = "Apply these changes and update the VM?"
-		}
-		a.confirmValue = new(bool)
-		a.confirmForm = huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().Title(title).Value(a.confirmValue),
-			),
-		)
+		a.vmPlan, a.vmPlanErr = nil, nil
 		a.screen = screenConfirmCreate
-		return a, a.confirmForm.Init()
+		return a, a.cmdPlanVM(a.activeConfig)
 
 	case configCancelMsg:
 		a.editMode = false
@@ -1055,6 +1050,29 @@ func (a App) updateConfirmCreate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, a.config.reopen()
 		}
 	}
+	if msg, ok := msg.(vmPlanMsg); ok {
+		if msg.cfg != a.activeConfig || a.vmPlan != nil {
+			return a, nil // for an earlier version of the form
+		}
+		if a.vmPlanErr = msg.err; msg.err != nil {
+			return a, nil
+		}
+		a.vmPlan = &msg.plan
+		confirm := huh.NewConfirm().Title("Create this VM?")
+		switch {
+		case msg.plan.Replaces():
+			confirm.Title(fmt.Sprintf("Destroy and recreate VM '%s'?", msg.cfg.VMName)).
+				Affirmative("Destroy and recreate").Negative("No")
+		case !msg.plan.Create:
+			confirm.Title("Apply these changes and update the VM?")
+		}
+		a.confirmValue = new(bool)
+		a.confirmForm = huh.NewForm(huh.NewGroup(confirm.Value(a.confirmValue)))
+		return a, a.confirmForm.Init()
+	}
+	if a.vmPlan == nil {
+		return a, nil
+	}
 
 	form, cmd := a.confirmForm.Update(msg)
 	if f, ok := form.(*huh.Form); ok {
@@ -1073,15 +1091,15 @@ func (a App) updateConfirmCreate(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.bgSourceTab = tabInstances
 
 		title := "Launching VM..."
-		if a.editMode {
+		if !a.vmPlan.Create {
 			title = "Updating VM..."
-			a.editMode = false
 		}
+		a.editMode = false
 
 		a.bgTitle = title
 		a.progress = newProgressModel(title)
 		a.screen = screenProgress
-		a.retry = a.cmdLaunchVM(cfg)
+		a.retry = a.cmdLaunchVM(cfg, *a.vmPlan)
 		return a, tea.Batch(a.progress.Init(), a.retry)
 	}
 
@@ -1098,10 +1116,40 @@ func (a App) viewConfirmCreate() string {
 		"VM Name:       %s\nImage:         %s\nImage Project: %s\nRegion:        %s\nZone:          %s\nMachine Type:  %s\nBoot Disk:     %s GB\nPort Mapping:  %s",
 		c.VMName, c.Image, c.ImageProject, c.Region, c.Zone, c.MachineType, c.BootDiskSize, c.PortMapping,
 	)
-	return titleStyle.Render(title) + "\n\n" +
-		summary + "\n\n" +
-		a.confirmForm.View() + "\n" +
-		dimStyle.Render("esc/ctrl+c back to edit")
+	back := dimStyle.Render("esc/ctrl+c back to edit")
+	top := titleStyle.Render(title) + "\n\n" + summary + "\n\n"
+	switch {
+	case a.vmPlanErr != nil:
+		return top + errorStyle.Render("Error: "+a.vmPlanErr.Error()) + "\n\n" + back
+	case a.vmPlan == nil:
+		return top + dimStyle.Render("Checking what this would change...") + "\n\n" + back
+	}
+	return top + describeVMPlan(*a.vmPlan) + a.confirmForm.View() + "\n" + back
+}
+
+// describeVMPlan lists what an update changes, and warns if it may replace the VM.
+func describeVMPlan(plan core.VMPlan) string {
+	if plan.Create {
+		return ""
+	}
+	var b strings.Builder
+	if len(plan.Changes) == 0 {
+		b.WriteString("No settings change. Updating repairs what is missing.\n")
+	} else {
+		b.WriteString("Changes:\n")
+	}
+	for _, ch := range plan.Changes {
+		line := fmt.Sprintf("  %s: %s → %s", ch.Field, cmp.Or(ch.From, "none"), cmp.Or(ch.To, "none"))
+		if ch.Replaces {
+			line = errorStyle.Render(line + "  (recreates the VM)")
+		}
+		b.WriteString(line + "\n")
+	}
+	if plan.Replaces() {
+		b.WriteString("\n" + errorStyle.Render("This may DESTROY the VM and create it anew. Everything on its boot disk would be lost.") +
+			"\nCopy what you need off it first. Data disks are kept.\n")
+	}
+	return b.String() + "\n"
 }
 
 // refreshVMList switches to the VM list screen and triggers a background
@@ -1795,9 +1843,34 @@ func opDone(err error) tea.Msg {
 	return progressDoneMsg{err: err}
 }
 
-func (a *App) cmdLaunchVM(cfg config.Config) tea.Cmd {
+// vmPlanMsg says what applying cfg would do.
+type vmPlanMsg struct {
+	cfg  config.Config
+	plan core.VMPlan
+	err  error
+}
+
+func (a *App) cmdPlanVM(cfg config.Config) tea.Cmd {
+	c := a.core
 	return func() tea.Msg {
-		_, err := a.core.ApplyVM(context.Background(), cfg)
+		plan, err := c.PlanVM(context.Background(), cfg)
+		return vmPlanMsg{cfg, plan, err}
+	}
+}
+
+// cmdLaunchVM carries out the plan the user has approved. It does not replace a
+// VM if the plan did not say so, as when the VM could not be read then.
+func (a *App) cmdLaunchVM(cfg config.Config, approved core.VMPlan) tea.Cmd {
+	c := a.core
+	return func() tea.Msg {
+		unexpected := false
+		_, err := c.WithConfirm(func(q core.Question) bool {
+			unexpected = q.Plan.Replaces() && !slices.Equal(q.Plan.Changes, approved.Changes)
+			return !unexpected
+		}).ApplyVM(context.Background(), cfg)
+		if unexpected {
+			err = fmt.Errorf("nothing was changed: this may now destroy VM '%s' and create it anew, which is not what you reviewed; edit the VM again to see why", cfg.VMName)
+		}
 		return opDone(err)
 	}
 }

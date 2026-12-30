@@ -454,7 +454,7 @@ func (s *screen) formPage(f *vmForm) el {
 
 	diskHint := "For the system. It is deleted along with the VM."
 	if f.edit != "" {
-		diskHint = "Another size may need the VM to be made anew. The review says so."
+		diskHint = "It grows in place. A smaller size means destroying the VM and making it anew."
 	}
 	size := s.vmField(f, "form-disk", "Boot disk (GB)", diskHint, s.vmInput(f, "form-disk", f.disk))
 	if !s.compact() {

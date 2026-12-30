@@ -208,10 +208,10 @@ func (p VMPlan) Replaces() bool {
 }
 
 // PlanVM reports what ApplyVM would do with cfg and what it would cost. It
-// compares saved configurations and does not run terraform, so it will not
-// notice changes made outside vmup.
+// does not run terraform: apart from the size of the boot disk it compares
+// saved configurations, so it will not notice changes made outside vmup.
 func (c *Core) PlanVM(ctx context.Context, cfg config.Config) (VMPlan, error) {
-	plan, err := planVM(cfg)
+	plan, _, err := c.planVM(ctx, cfg, false)
 	if err != nil {
 		return VMPlan{}, err
 	}
@@ -222,18 +222,111 @@ func (c *Core) PlanVM(ctx context.Context, cfg config.Config) (VMPlan, error) {
 // instanceName is what Compute Engine accepts as an instance name.
 var instanceName = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
-func planVM(cfg config.Config) (VMPlan, error) {
-	if !safeName(cfg.VMName) {
-		return VMPlan{}, &InvalidConfigError{Field: "VM name", Reason: fmt.Sprintf("%q cannot be used", cfg.VMName)}
+// bootDisk is the boot disk a VM has; the zero value if there is no such VM.
+type bootDisk struct {
+	name   string
+	sizeGB int
+}
+
+// planVM returns the plan for cfg and the boot disk the VM has now. If that
+// cannot be read, strict makes it an error; otherwise the plan goes by the
+// saved size and the disk returned is empty.
+func (c *Core) planVM(ctx context.Context, cfg config.Config, strict bool) (VMPlan, bootDisk, error) {
+	plan, old, err := checkVM(cfg)
+	if err != nil {
+		return VMPlan{}, bootDisk{}, err
 	}
-	old, err := LoadVM(cfg.VMName)
+	var disk bootDisk
+	gone := false
+	if !plan.Create {
+		// Where it is, not where it may be going.
+		disk.name, disk.sizeGB, err = c.GCloud.BootDisk(ctx, old)
+		switch {
+		case ctx.Err() != nil:
+			return VMPlan{}, bootDisk{}, ctx.Err()
+		case errors.Is(err, gcloud.ErrInstanceNotFound):
+			gone, disk = true, bootDisk{}
+		case err != nil && strict:
+			return VMPlan{}, bootDisk{}, fmt.Errorf("read the boot disk of VM %s: %w", cfg.VMName, err)
+		case err != nil:
+			disk = bootDisk{}
+		default:
+			// Terraform compares with the real disk, too. One that was enlarged
+			// elsewhere stays so unless the user asks for another size.
+			actual := strconv.Itoa(disk.sizeGB)
+			if saved, err := strconv.Atoi(old.BootDiskSize); err == nil && saved < disk.sizeGB && plan.Config.BootDiskSize == old.BootDiskSize {
+				plan.Config.BootDiskSize = actual
+			}
+			old.BootDiskSize = actual
+		}
+		plan.Changes = changes(old, plan.Config, gone)
+	}
+	return plan, disk, nil
+}
+
+// changes lists what differs between two configurations of a VM. If the VM is
+// gone there is nothing to replace.
+func changes(old, cfg config.Config, gone bool) []Change {
+	var out []Change
+	for _, f := range fields(old, cfg) {
+		if f.from == f.to {
+			continue
+		}
+		if f.name == "password" {
+			f.from, f.to = "(hidden)", "(hidden)"
+		}
+		out = append(out, Change{Field: f.name, From: f.from, To: f.to, Replaces: f.replaces && !gone})
+	}
+	return out
+}
+
+type field struct {
+	name     string
+	from, to string
+	required bool
+	replaces bool
+}
+
+func fields(old, cfg config.Config) []field {
+	return []field{
+		{"username", old.Username, cfg.Username, true, false},
+		{"user domain", old.UserDomain, cfg.UserDomain, false, false},
+		{"password", old.Password, cfg.Password, false, false},
+		{"timestamp", old.Timestamp, cfg.Timestamp, false, true},
+		{"project ID", old.ProjectID, cfg.ProjectID, true, true},
+		{"image", old.Image, cfg.Image, true, true},
+		{"image project", old.ImageProject, cfg.ImageProject, true, true},
+		{"region", old.Region, cfg.Region, true, true},
+		{"zone", old.Zone, cfg.Zone, true, true},
+		{"machine type", old.MachineType, cfg.MachineType, true, false},
+		{"boot disk size", old.BootDiskSize, cfg.BootDiskSize, true, !canGrow(old.BootDiskSize, cfg.BootDiskSize)},
+		{"port mapping", old.PortMapping, cfg.PortMapping, false, false},
+		{"port labels", old.PortLabels, cfg.PortLabels, false, false},
+	}
+}
+
+// canGrow reports whether a disk can go from one size to the other in place.
+// Disks do not shrink.
+func canGrow(from, to string) bool {
+	a, errA := strconv.Atoi(from)
+	b, errB := strconv.Atoi(to)
+	return errA == nil && errB == nil && a <= b
+}
+
+// checkVM checks cfg and fills in what it leaves out. It returns the plan
+// without its changes, and the saved configuration if there is one.
+func checkVM(cfg config.Config) (plan VMPlan, old config.Config, err error) {
+	if !safeName(cfg.VMName) {
+		return VMPlan{}, old, &InvalidConfigError{Field: "VM name", Reason: fmt.Sprintf("%q cannot be used", cfg.VMName)}
+	}
+	old, err = LoadVM(cfg.VMName)
 	var missing *NotFoundError
 	create := errors.As(err, &missing)
 	if err != nil && !create {
-		return VMPlan{}, err
+		return VMPlan{}, old, err
 	}
 	if create && !instanceName.MatchString(cfg.VMName) {
-		return VMPlan{}, &InvalidConfigError{Field: "VM name",
+		return VMPlan{}, old, &InvalidConfigError{Field: "VM name",
 			Reason: "use at most 63 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen"}
 	}
 
@@ -255,47 +348,23 @@ func planVM(cfg config.Config) (VMPlan, error) {
 		cfg.TailscaleSecret = config.LoadSettings().TailscaleSecret
 	}
 	if s := cfg.TailscaleSecret; s != "" && !secretName.MatchString(s) {
-		return VMPlan{}, &InvalidConfigError{Field: "Tailscale secret", Reason: fmt.Sprintf("%q is not projects/PROJECT/secrets/NAME", s)}
+		return VMPlan{}, old, &InvalidConfigError{Field: "Tailscale secret", Reason: fmt.Sprintf("%q is not projects/PROJECT/secrets/NAME", s)}
 	}
 
-	plan := VMPlan{Config: cfg, Create: create}
-	for _, f := range []struct {
-		name     string
-		from, to string
-		required bool
-		replaces bool
-	}{
-		{"username", old.Username, cfg.Username, true, false},
-		{"user domain", old.UserDomain, cfg.UserDomain, false, false},
-		{"password", old.Password, cfg.Password, false, false},
-		{"timestamp", old.Timestamp, cfg.Timestamp, false, true},
-		{"project ID", old.ProjectID, cfg.ProjectID, true, true},
-		{"image", old.Image, cfg.Image, true, true},
-		{"image project", old.ImageProject, cfg.ImageProject, true, true},
-		{"region", old.Region, cfg.Region, true, true},
-		{"zone", old.Zone, cfg.Zone, true, true},
-		{"machine type", old.MachineType, cfg.MachineType, true, false},
-		// Newer Google providers resize in place, but each VM stays on the
-		// provider version it was created with, and older ones replace it.
-		{"boot disk size", old.BootDiskSize, cfg.BootDiskSize, true, true},
-		{"port mapping", old.PortMapping, cfg.PortMapping, false, false},
-		{"port labels", old.PortLabels, cfg.PortLabels, false, false},
-	} {
+	for _, f := range fields(old, cfg) {
 		if f.required && strings.TrimSpace(f.to) == "" {
-			return VMPlan{}, &InvalidConfigError{Field: f.name, Reason: "it is empty"}
+			return VMPlan{}, old, &InvalidConfigError{Field: f.name, Reason: "it is empty"}
 		}
 		// The value goes into a quoted string on one line of a tfvars file.
 		if strings.ContainsAny(f.to, "\"\r\n") {
-			return VMPlan{}, &InvalidConfigError{Field: f.name, Reason: "it contains a quote or a line break"}
-		}
-		if !create && f.from != f.to {
-			if f.name == "password" {
-				f.from, f.to = "(hidden)", "(hidden)"
-			}
-			plan.Changes = append(plan.Changes, Change{Field: f.name, From: f.from, To: f.to, Replaces: f.replaces})
+			return VMPlan{}, old, &InvalidConfigError{Field: f.name, Reason: "it contains a quote or a line break"}
 		}
 	}
-	return plan, nil
+	cfg.BootDiskSize = strings.TrimSpace(cfg.BootDiskSize)
+	if n, err := strconv.Atoi(cfg.BootDiskSize); err != nil || n < 1 {
+		return VMPlan{}, old, &InvalidConfigError{Field: "boot disk size", Reason: "use a whole number of GB"}
+	}
+	return VMPlan{Config: cfg, Create: create}, old, nil
 }
 
 // CheckPortMapping returns *InvalidConfigError unless mapping is a list of ports
@@ -347,9 +416,10 @@ type ApplyResult struct {
 
 // ApplyVM creates the VM cfg describes, or updates the one of that name, and
 // opens its tunnels. An empty timestamp or password is kept from the existing
-// VM or generated. It asks Confirm first.
+// VM or generated. A larger boot disk is grown in place. It asks Confirm first,
+// and fails rather than replace a VM when the question did not say so.
 func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, error) {
-	plan, err := planVM(cfg)
+	plan, _, err := c.planVM(ctx, cfg, false)
 	if err != nil {
 		return ApplyResult{}, err
 	}
@@ -370,24 +440,39 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 	}
 	defer unlock()
 
-	// Another process may have got in between the question and the lock. Going
-	// ahead could then replace a VM the user was not asked about.
-	now, err := planVM(cfg)
+	res := ApplyResult{Config: plan.Config, Created: plan.Create, Status: statusUnknown}
+	if err := c.checkAuth(ctx, func(text string) { c.step(name, text) }); err != nil {
+		return res, err
+	}
+	// Another process may have got in between the question and the lock, or the
+	// boot disk may not have been readable before. Going ahead could then replace
+	// a VM the user was not asked about.
+	now, disk, err := c.planVM(ctx, cfg, true)
 	if err != nil {
 		return ApplyResult{}, err
 	}
 	if now.Create != plan.Create || !slices.Equal(now.Changes, plan.Changes) {
-		return ApplyResult{}, fmt.Errorf("VM %s was changed by another vmup in the meantime; try again", name)
+		return ApplyResult{}, fmt.Errorf("VM %s is not as it was when this change was planned; try again", name)
 	}
-
-	res := ApplyResult{Config: plan.Config, Created: plan.Create, Status: statusUnknown}
 	cfg = plan.Config
+	cfg.BootDiskSize = now.Config.BootDiskSize
+	res.Config = cfg
 	if !plan.Create {
 		// The ports may change, and the VM may restart.
 		c.Tunnels.StopAll(name)
 	}
-	if err := c.checkAuth(ctx, func(text string) { c.step(name, text) }); err != nil {
-		return res, err
+
+	// Most versions of the Google provider replace a VM to change the size of
+	// its boot disk, and a VM stays on the version it was created with. All of
+	// them read the size from the disk first, and find nothing to do if it has
+	// been changed already.
+	grown := false
+	if size, _ := strconv.Atoi(cfg.BootDiskSize); disk.name != "" && size > disk.sizeGB && !plan.Replaces() {
+		c.step(name, fmt.Sprintf("Growing the boot disk from %d to %d GB...", disk.sizeGB, size))
+		if err := c.GCloud.GrowDisk(ctx, cfg, disk.name, size); err != nil {
+			return res, err
+		}
+		grown = true
 	}
 
 	dir := config.ProjectDir(name)
@@ -408,6 +493,17 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 	}
 	c.step(name, "Terraform: "+execPath)
 
+	keep := filepath.Join(dir, keepVMFile)
+	defer os.Remove(keep) // or DestroyVM could not destroy it
+	if plan.Replaces() {
+		err = removeFile(keep)
+	} else {
+		err = os.WriteFile(keep, []byte(assets.KeepVMTF), 0o644)
+	}
+	if err != nil {
+		return res, fmt.Errorf("protect the VM from being replaced: %w", err)
+	}
+
 	err = c.withTerraform(Output{VM: name}, dir, execPath, func(ws Workspace) error {
 		c.step(name, "Running terraform init...")
 		if err := ws.Init(ctx); err != nil {
@@ -415,6 +511,10 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 		}
 		c.step(name, "Running terraform apply...")
 		if err := ws.Apply(ctx); err != nil {
+			if !plan.Replaces() && strings.Contains(err.Error(), "prevent_destroy") {
+				return fmt.Errorf("terraform would have destroyed VM %s and created it anew, so it was stopped and the VM is kept: %w",
+					name, &TerraformError{Step: "apply", Err: err})
+			}
 			return &TerraformError{Step: "apply", Err: err}
 		}
 		return nil
@@ -428,6 +528,9 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 		return res, err
 	}
 	if res.Status != statusRunning {
+		if grown {
+			c.step(name, growsAtStart)
+		}
 		c.step(name, fmt.Sprintf("Instance is %s — skipping tunnel setup.", res.Status))
 		return res, nil
 	}
@@ -437,10 +540,36 @@ func (c *Core) ApplyVM(ctx context.Context, cfg config.Config) (ApplyResult, err
 			return res, err
 		}
 		c.emit(Warning{VM: name, Text: fmt.Sprintf("SSH readiness check failed: %v", ssh.Err)})
+		if grown {
+			c.step(name, growsAtStart)
+		}
 		c.step(name, "Attempting tunnels anyway...")
+	} else if grown {
+		c.step(name, "Growing the filesystem on the boot disk...")
+		if err := c.GCloud.GrowRootFilesystem(ctx, cfg); err != nil {
+			if ctx.Err() != nil {
+				return res, ctx.Err()
+			}
+			c.emit(Warning{VM: name, Text: err.Error()})
+			c.step(name, growsAtStart)
+		}
 	}
 	res.Tunnels, err = c.openTunnels(ctx, cfg, cfg.PortMappings())
 	return res, err
+}
+
+// growsAtStart is true of the public images, and of those made from them.
+const growsAtStart = "The boot disk has grown. The VM should make use of the new space when it next starts."
+
+// keepVMFile makes terraform refuse to destroy the VM while it is in the VM's
+// directory. Terraform merges files with such names into the others.
+const keepVMFile = "keep_vm_override.tf"
+
+func removeFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // withTerraform opens dir and runs fn, passing terraform's output to Events in
@@ -578,6 +707,10 @@ func (c *Core) DestroyVM(ctx context.Context, name string) error {
 		return err
 	}
 	dir := config.ProjectDir(name)
+	// Left behind if vmup was killed during an update.
+	if err := removeFile(filepath.Join(dir, keepVMFile)); err != nil {
+		return err
+	}
 	err = c.withTerraform(Output{VM: name}, dir, execPath, func(ws Workspace) error {
 		c.step(name, "Running terraform destroy...")
 		if err := ws.Init(ctx); err != nil {

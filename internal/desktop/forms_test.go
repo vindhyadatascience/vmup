@@ -242,6 +242,10 @@ func TestEditVM(t *testing.T) {
 	}
 
 	v.BootDiskGB = "50"
+	if plan := must[VMPlan](t)(e.PlanVM(bg, v, false)); plan.Replaces || len(plan.Changes) != 1 {
+		t.Errorf("a boot disk grows in place, but the plan is %+v", plan)
+	}
+	v.BootDiskGB = "10"
 	plan = must[VMPlan](t)(e.PlanVM(bg, v, false))
 	if !plan.Replaces {
 		t.Error("the plan does not warn that the VM may be replaced")

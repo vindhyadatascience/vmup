@@ -51,7 +51,14 @@ type GCloud interface {
 	AttachDisk(ctx context.Context, vm config.Config, disk, mode string) error
 	DetachDisk(ctx context.Context, vm config.Config, disk string) error
 
+	// BootDisk returns the name and size of a VM's boot disk, or an error
+	// wrapping gcloud.ErrInstanceNotFound if there is no such VM.
+	BootDisk(ctx context.Context, vm config.Config) (name string, sizeGB int, err error)
+	// GrowDisk makes a disk in the VM's project and zone larger, in use or not.
+	GrowDisk(ctx context.Context, vm config.Config, disk string, sizeGB int) error
+
 	// These run on the VM, over SSH.
+	GrowRootFilesystem(ctx context.Context, vm config.Config) error
 	FindDiskDevice(ctx context.Context, vm config.Config, disk string, onRetry func(attempt int)) (string, error)
 	// FilesystemType returns "" for a blank device.
 	FilesystemType(ctx context.Context, vm config.Config, device string) (string, error)
@@ -151,6 +158,20 @@ func New(frontEnd string) *Core {
 	}
 }
 
+// WithConfirm returns a Core like c that puts its questions to confirm.
+func (c *Core) WithConfirm(confirm func(Question) bool) *Core {
+	return &Core{
+		GCloud:     c.GCloud,
+		Terraform:  c.Terraform,
+		Tunnels:    c.Tunnels,
+		FrontEnd:   c.FrontEnd,
+		Events:     c.Events,
+		Confirm:    confirm,
+		DataRoot:   c.DataRoot,
+		SSHTimeout: c.SSHTimeout,
+	}
+}
+
 func (c *Core) emit(e Event) {
 	if c.Events == nil {
 		return
@@ -209,6 +230,18 @@ func (realGCloud) AttachDisk(ctx context.Context, vm config.Config, disk, mode s
 
 func (realGCloud) DetachDisk(ctx context.Context, vm config.Config, disk string) error {
 	return gcloud.DetachDisk(ctx, vm, disk)
+}
+
+func (realGCloud) BootDisk(ctx context.Context, vm config.Config) (string, int, error) {
+	return gcloud.FetchBootDisk(ctx, vm)
+}
+
+func (realGCloud) GrowDisk(ctx context.Context, vm config.Config, disk string, sizeGB int) error {
+	return gcloud.GrowDisk(ctx, vm, disk, sizeGB)
+}
+
+func (realGCloud) GrowRootFilesystem(ctx context.Context, vm config.Config) error {
+	return gcloud.GrowRootFilesystem(ctx, vm)
 }
 
 func (realGCloud) FindDiskDevice(ctx context.Context, vm config.Config, disk string, onRetry func(int)) (string, error) {
