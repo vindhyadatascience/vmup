@@ -523,6 +523,7 @@ in the version we use, its workaround can go:
 | The terminal does not fit its bounds | [discussion 6929](https://github.com/wailsapp/wails/discussions/6929) | `fit` |
 | The terminal has no keys to copy and paste | [discussion 6929](https://github.com/wailsapp/wails/discussions/6929) | `clipboardKey` |
 | No `BindOptions` for a `ToggleGroup` or `RadioGroup` | [discussion 6930](https://github.com/wailsapp/wails/discussions/6930) | none now; the spike used a `Select` |
+| On Linux without a D-Bus session bus, setting the tray's icon or label panics | [issue 6941](https://github.com/wailsapp/wails/issues/6941) | `trayBus` |
 
 ## Not done yet
 
