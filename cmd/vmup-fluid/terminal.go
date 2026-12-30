@@ -193,7 +193,9 @@ func (s *screen) addTerminal(id int) error {
 		return err
 	}
 	s.terms[id] = v
-	return v.attach()
+	rest, err := v.attach()
+	s.queueOutput(rest)
+	return err
 }
 
 // buildTerminal adds the widgets of a view.
@@ -251,27 +253,30 @@ func (s *screen) buildTerminal(v *termView) error {
 	return nil
 }
 
-// attach writes what the terminal has shown so far and takes the rest as it
-// comes.
-func (v *termView) attach() error {
+// attach has the output that comes from now on sent, and returns what there is of
+// it already that is still to be written. If what follows on what was written is
+// gone, the terminal begins anew.
+func (v *termView) attach() (rest pty.Output, err error) {
 	r, err := v.svc.AttachTerminal(v.id)
 	if err != nil {
-		return err
+		return rest, err
 	}
-	_ = v.term.Clear()
-	v.modes = pty.Modes{}
-	if r.Cols > 0 && r.Rows > 0 && (v.cols == 0 || v.rows == 0) {
-		_ = v.term.Resize(r.Cols, r.Rows)
+	if v.offset == 0 || v.offset < r.Offset {
+		_ = v.term.Clear()
+		v.modes = pty.Modes{}
+		if r.Cols > 0 && r.Rows > 0 && (v.cols == 0 || v.rows == 0) {
+			_ = v.term.Resize(r.Cols, r.Rows)
+		}
+		seen := min(max(r.Seen-r.Offset, 0), int64(len(r.Data)))
+		v.quiet = true
+		v.write(r.Restore)
+		v.write(r.Data[:seen])
+		v.quiet = false
+		v.offset = r.Offset + seen
 	}
-	v.quiet = true
-	v.write(r.Restore)
-	seen := int(min(max(r.Seen-r.Offset, 0), int64(len(r.Data))))
-	v.write(r.Data[:seen])
-	v.quiet = false
-	v.write(r.Data[seen:])
-	v.offset = r.Offset + int64(len(r.Data))
+	written := min(v.offset-r.Offset, int64(len(r.Data)))
 	v.svc.AckTerminal(v.id, v.offset)
-	return nil
+	return pty.Output{ID: v.id, Offset: v.offset, Data: r.Data[written:]}, nil
 }
 
 func (v *termView) write(p []byte) {
@@ -297,21 +302,23 @@ func (v *termView) input(text string) {
 }
 
 // output writes a piece of output, unless it was written already. If some is
-// missing it attaches again.
-func (v *termView) output(out pty.Output) {
+// missing before it, output returns what is to be written instead.
+func (v *termView) output(out pty.Output) (instead pty.Output) {
 	end := out.Offset + int64(len(out.Data))
 	switch {
 	case end <= v.offset:
-		return
+		return instead
 	case out.Offset > v.offset:
-		if err := v.attach(); err != nil {
+		instead, err := v.attach()
+		if err != nil {
 			log.Printf("terminal %d: %v", v.id, err)
 		}
-		return
+		return instead
 	}
 	v.write(out.Data[v.offset-out.Offset:])
 	v.offset = end
 	v.svc.AckTerminal(v.id, v.offset)
+	return instead
 }
 
 // fit sizes each terminal to fill its place, and tells its program. It runs

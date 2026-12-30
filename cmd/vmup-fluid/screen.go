@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/window"
@@ -91,6 +92,7 @@ type screen struct {
 	stood     int            // where the VM shown was in the sidebar
 	offscreen bool           // the window has no frame, for pictures
 	terms     map[int]*termView
+	backlog   []pty.Output       // not yet written to terms, oldest first
 	widths    map[string]float64 // of the names of tabs, once painted
 
 	mu   sync.Mutex // guards view for other goroutines
@@ -303,26 +305,53 @@ func (s *screen) dropLogs() {
 	}
 }
 
+// The toolkit's terminal needs seconds for the output that can be waiting, as it
+// is when the window was closed for a while, since nothing posted runs meanwhile.
+// So it is written in pieces, for no longer than this in a frame.
+const (
+	outputTime  = 30 * time.Millisecond
+	outputPiece = 4 << 10
+)
+
 // output takes a terminal's output from the PTY manager, on its goroutine.
 func (s *screen) output(out pty.Output) {
-	s.post(func() {
-		if t := s.terms[out.ID]; t != nil {
-			t.output(out)
+	s.post(func() { s.queueOutput(out) })
+}
+
+func (s *screen) queueOutput(out pty.Output) {
+	if s.backlog = append(s.backlog, out); len(s.backlog) == 1 {
+		s.writeOutput() // otherwise that is due already
+	}
+}
+
+// writeOutput has the terminals take from the backlog, and the next frame go on
+// with what is left.
+func (s *screen) writeOutput() {
+	for began := time.Now(); len(s.backlog) > 0; {
+		if time.Since(began) > outputTime {
+			s.post(s.writeOutput)
+			return
 		}
-	})
+		out := s.backlog[0]
+		if n := outputPiece; len(out.Data) > n {
+			rest := pty.Output{ID: out.ID, Offset: out.Offset + int64(n), Data: out.Data[n:]}
+			out.Data, s.backlog[0] = out.Data[:n], rest
+		} else {
+			s.backlog = s.backlog[1:]
+		}
+		if t := s.terms[out.ID]; t != nil {
+			if instead := t.output(out); len(instead.Data) > 0 {
+				s.backlog = slices.Insert(s.backlog, 0, instead)
+			}
+		}
+	}
+	s.backlog = nil
 }
 
 // announce says how an operation ended, if the page shown does not.
 func (s *screen) announce(old desktop.State) {
 	s.clearToasts()
-	for _, o := range s.state.Ops {
-		i := slices.IndexFunc(old.Ops, func(was desktop.Op) bool { return was.ID == o.ID })
-		if o.Status == desktop.OpRunning || o.Status == desktop.OpCancelled {
-			continue
-		}
-		if i >= 0 && old.Ops[i].Status != desktop.OpRunning || i < 0 && old.Seq == 0 {
-			continue // it had ended before; one that is over at once is never seen running
-		}
+	for _, o := range justEnded(old, s.state) {
 		if o.Login != "" && (s.noticed() || s.needsSetup()) {
 			continue // the banner, or the list of steps, says it
 		}

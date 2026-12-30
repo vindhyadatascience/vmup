@@ -43,6 +43,8 @@ type Op struct {
 	CanRetry   bool          `json:"canRetry"`        // Retry runs it again
 	Started    int64         `json:"started"`         // Unix milliseconds
 	Ended      int64         `json:"ended,omitempty"` // likewise
+
+	asking bool // it has done nothing yet and waits for an answer
 }
 
 // Line is a line of an operation's log. A line with the Op and Index of an

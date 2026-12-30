@@ -8,7 +8,7 @@ import (
 )
 
 // menuBar is the menu bar of macOS. It has to be the app's own: the standard one
-// closes the window with Command-W, and all terminals with it, and reloads it
+// closes the window with Command-W, also when a terminal is meant, and reloads it
 // with Command-R. closeWindow does the former when there is no terminal to close.
 func menuBar(s *screen, closeWindow func()) *application.Menu {
 	bar := application.NewMenu()

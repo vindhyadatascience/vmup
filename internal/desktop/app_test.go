@@ -535,46 +535,128 @@ func TestRedrawnLines(t *testing.T) {
 	}
 }
 
+// trayRows are the labels of a menu, those that cannot be used in brackets.
+func trayRows(items []TrayItem) []string {
+	var rows []string
+	for _, it := range items {
+		switch {
+		case it.Separator:
+			rows = append(rows, "-")
+		case it.Click == nil && it.Items == nil:
+			rows = append(rows, "["+it.Label+"]")
+		default:
+			rows = append(rows, it.Label)
+		}
+	}
+	return rows
+}
+
+func trayItem(t *testing.T, items []TrayItem, label string) TrayItem {
+	t.Helper()
+	i := slices.IndexFunc(items, func(it TrayItem) bool { return it.Label == label })
+	if i < 0 {
+		t.Fatalf("no %q in %q", label, trayRows(items))
+	}
+	return items[i]
+}
+
 func TestTrayMenu(t *testing.T) {
 	e := setup(t)
 	e.tun.set("a", "8787:8787")
 	e.refreshTunnels()
 	st := e.wait("tunnel", func(st State) bool { return find(st, "a").tunnelsUp() == 1 })
 	menu := e.TrayMenu(st)
-	if menu[0].Label != "1 VM running, 1 tunnel open" || menu[2].Label != "a" || menu[4].Label != "Stop All VMs…" {
-		t.Fatalf("menu %+v", menu)
+	if got, want := trayRows(menu), []string{"[1 VM running, 1 tunnel open]", "-", "[Running]", "● a: running, 1 tunnel", "-",
+		"[Not running]", "○ b: stopped", "-", "Stop All VMs…"}; !slices.Equal(got, want) {
+		t.Fatalf("menu %q, want %q", got, want)
 	}
-	var rows []string
-	for _, it := range menu[2].Items {
-		rows = append(rows, it.Label)
+	a := trayItem(t, menu, "● a: running, 1 tunnel")
+	if got, want := trayRows(a.Items), []string{"Browse localhost:8787", "Close All Tunnels", "Stop VM…"}; !slices.Equal(got, want) || a.VM != "a" {
+		t.Errorf("rows %q of %q, want %q", got, a.VM, want)
 	}
-	if want := []string{"Running, e2-small", "Open localhost:8787", "", "Close Tunnels", "Stop VM…"}; !slices.Equal(rows, want) {
-		t.Errorf("rows %q", rows)
+	if got, want := trayRows(trayItem(t, menu, "○ b: stopped").Items), []string{"Start VM"}; !slices.Equal(got, want) {
+		t.Errorf("rows of b %q, want %q", got, want)
 	}
 	if !SameTray(menu, e.TrayMenu(st)) {
 		t.Error("the same menu looks different")
 	}
 
 	// Stopping brings up the window's question, and no leaves the VM alone.
-	stop := menu[2].Items[4].Click
+	stop := trayItem(t, a.Items, "Stop VM…").Click
 	stop()
 	q := e.question()
 	if q.Title != "Stop a?" || q.Confirm != "Stop VM" {
 		t.Errorf("question %+v", q)
+	}
+	if n := e.shown.Load(); n != 1 {
+		t.Errorf("window shown %d times for the question", n)
+	}
+	menu = e.TrayMenu(e.State())
+	if got, want := trayRows(trayItem(t, menu, "● a: running, 1 tunnel").Items), []string{"Browse localhost:8787", "Answer the Question…"}; !slices.Equal(got, want) {
+		t.Errorf("rows while asking %q, want %q", got, want)
+	}
+	stop() // from a menu that is still open: the question comes up again
+	if n := e.shown.Load(); n != 2 {
+		t.Errorf("window shown %d times after a second click", n)
 	}
 	e.Answer(q.ID, false)
 	st = e.wait("the stop to be declined", func(st State) bool { return st.Question == nil && st.Ops[0].Ended != 0 })
 	if vm := find(st, "a"); st.Ops[0].Status != OpCancelled || vm.State != VMRunning || vm.tunnelsUp() != 1 {
 		t.Errorf("after no: op %+v, VM %+v", st.Ops[0], vm)
 	}
-	if n := e.shown.Load(); n != 1 {
-		t.Errorf("window shown %d times for the question", n)
-	}
 	stop()
 	e.Answer(e.question().ID, true)
 	st = e.wait("a to stop", func(st State) bool { return find(st, "a").State == VMStopped && st.Ops[0].Ended != 0 })
-	after := e.TrayMenu(st)
-	if len(after) != 1 || after[0].Label != "0 VMs running, 0 tunnels open" || SameTray(menu, after) {
-		t.Errorf("menu %+v", after)
+	if got, want := trayRows(e.TrayMenu(st)), []string{"[0 VMs running, 0 tunnels open]", "-", "○ a: stopped", "○ b: stopped"}; !slices.Equal(got, want) {
+		t.Errorf("menu %q, want %q", got, want)
+	}
+}
+
+// What cannot be done now is in the menu, but disabled.
+func TestTrayMenuWhileBusy(t *testing.T) {
+	a := New(&core.Core{}, "", Hooks{})
+	running := VM{Name: "a", State: VMRunning, Status: "RUNNING", Ports: []Port{{Local: "8787", Label: "notebooks", Up: true, URL: "http://localhost:8787"}}}
+	stopped := VM{Name: "b", State: VMStopped, Status: "SUSPENDED"}
+	for name, test := range map[string]struct {
+		op        Op
+		vms       []VM // a and b if nil
+		preflight *Preflight
+		first     string   // the first row
+		label     string   // of the VM to look at
+		rows      []string // of its submenu
+		noStopAll bool
+	}{
+		"idle": {label: "● a: running, 1 tunnel", rows: []string{"Browse notebooks (localhost:8787)", "Close All Tunnels", "Stop VM…"}},
+		"stopping": {op: Op{VM: "a", Title: "Stop a", Status: OpRunning}, noStopAll: true,
+			label: "◐ a: stopping…", rows: []string{"Browse notebooks (localhost:8787)", "[Close All Tunnels]", "[Stop VM…]"}},
+		"starting": {op: Op{VM: "b", Title: "Start b", Status: OpRunning}, noStopAll: true, label: "◐ b: starting…", rows: []string{"[Start VM]"}},
+		"copying": {op: Op{VM: "a", Title: "Copy x to a", Status: OpRunning, Copies: true}, noStopAll: true,
+			label: "● a: running, 1 tunnel", rows: []string{"Browse notebooks (localhost:8787)", "Close All Tunnels", "[Stop VM…]"}},
+		"stopping all": {op: Op{Title: stopAllTitle, Status: OpRunning}, noStopAll: true, label: "○ b: suspended", rows: []string{"[Start VM]"}},
+		"logged out":   {preflight: &Preflight{GCloudInstalled: true}, first: "▲ Log in to Google Cloud…"},
+		"logging in": {preflight: &Preflight{GCloudInstalled: true}, op: Op{Title: "Log in to Google Cloud", Login: core.AuthLogin, Status: OpRunning},
+			first: "[◐ Continue in your browser…]"},
+		"half logged in": {preflight: &Preflight{GCloudInstalled: true, LoggedIn: true}, first: "▲ Set Up Application Credentials…"},
+		"not installed":  {preflight: &Preflight{}, first: "▲ Set Up vmup…"},
+		"unknown": {vms: []VM{{Name: "c", State: VMUnknown}}, noStopAll: true, label: "▲ c: status unknown", rows: []string{"Check Again"},
+			first: "[0 VMs running, 0 tunnels open]"},
+		"provisioning": {vms: []VM{{Name: "c", State: VMChanging, Status: "STAGING"}}, label: "◐ c: starting…", rows: []string{"[Wait until it is done]"}},
+	} {
+		if test.vms == nil {
+			test.vms = []VM{running, stopped}
+		}
+		menu := a.TrayMenu(State{Loaded: true, VMs: test.vms, Ops: []Op{test.op}, Preflight: test.preflight})
+		if test.label != "" {
+			if got := trayRows(trayItem(t, menu, test.label).Items); !slices.Equal(got, test.rows) {
+				t.Errorf("%s: rows %q, want %q", name, got, test.rows)
+			}
+		}
+		rows := trayRows(menu)
+		if got := slices.Contains(rows, "Stop All VMs…"); got == test.noStopAll {
+			t.Errorf("%s: stop all can be used: %v", name, got)
+		}
+		if test.first != "" && rows[0] != test.first {
+			t.Errorf("%s: begins with %q, want %q", name, rows[0], test.first)
+		}
 	}
 }
