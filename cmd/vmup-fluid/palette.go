@@ -224,10 +224,10 @@ func (s *screen) showShortcuts() {
 // shortcut runs the app's keyboard shortcuts, from wherever the focus is.
 func (s *screen) shortcut(key fluidui.Key, m fluidui.Modifiers) bool {
 	pressed, shift := command(m)
-	if !pressed || s.dialog != "" || s.state.Question != nil || s.needsSetup() {
+	k := strings.ToLower(string(key))
+	if !pressed || s.dialog != "" || s.state.Question != nil || s.needsSetup() && k != "," { // a data folder elsewhere may have the VMs
 		return false
 	}
-	k := strings.ToLower(string(key))
 	if shift {
 		switch k {
 		case "f":

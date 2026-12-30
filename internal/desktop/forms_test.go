@@ -493,6 +493,12 @@ func TestSettings(t *testing.T) {
 	if err := e.SetImageProject(" mine "); err != nil || e.State().Settings.ImageProject != "mine" {
 		t.Errorf("image project: %v, %+v", err, e.State().Settings)
 	}
+	for theme, want := range map[string]string{"dark": "dark", "system": ""} {
+		if err := e.SetTheme(theme); err != nil || e.State().Settings.Theme != want {
+			t.Errorf("theme %s: %v, %+v", theme, err, e.State().Settings)
+		}
+	}
+	wantError(t, "unknown theme", e.SetTheme("pink"), "pink")
 	old := e.State().Settings.DataDir
 	_, err := e.PlanDataDir(filepath.Join(old, "inside"))
 	wantError(t, "nested directory", err, "inside")
@@ -502,8 +508,20 @@ func TestSettings(t *testing.T) {
 	if plan.From.Dir != old || len(plan.From.VMs) != 2 || plan.To.Dir != dir || len(plan.To.VMs) != 0 || plan.CannotMove != "" {
 		t.Errorf("plan %+v", plan)
 	}
-	id := must[int](t)(e.SetDataDir(dir, true))
-	e.Answer(e.question().ID, true)
+	// What was there when the user looked is no longer what is there.
+	if err := os.MkdirAll(filepath.Join(dir, "projects", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id := must[int](t)(e.SetDataDir(dir, false))
+	e.Answer(e.question().ID, false)
+	if op, st := e.ended(id, nil); op.Status != OpCancelled || st.Settings.DataDir != old {
+		t.Errorf("declined: op %+v, in %s", op, st.Settings.DataDir)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	// It is as planned, so there is nothing to ask.
+	id = must[int](t)(e.SetDataDir(dir, true))
 	op, st := e.ended(id, nil)
 	if op.Status != OpDone || st.Settings.DataDir != dir || len(st.VMs) != 2 {
 		t.Errorf("op %+v, state %+v", op, st)

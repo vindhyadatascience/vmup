@@ -96,28 +96,7 @@ func TestDiskZones(t *testing.T) {
 // diskScreen is a laid out screen on the pretend cloud, at its disks.
 func diskScreen(t *testing.T) *screen {
 	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home) // to have them restored
-	t.Setenv("USERPROFILE", home)
-	c, cloud, err := fakecloud.New(home, "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cloud.Delay = 10 * time.Millisecond
-	s, _ := pressScreen(t)
-	s.state = desktop.State{}
-	hooks := desktop.Hooks{StateChanged: s.setState, Emit: func(_ string, data any) {
-		if lines, ok := data.([]desktop.Line); ok {
-			s.addLines(lines)
-		}
-	}}
-	if err := fakecloud.Hooks(&hooks, cloud); err != nil {
-		t.Fatal(err)
-	}
-	s.svc = desktop.New(c, "test", hooks)
-	s.svc.SetVisible(true)
-	s.svc.Start()
-	t.Cleanup(s.svc.Stop)
+	s := cloudScreen(t, func(*fakecloud.Cloud) {})
 	s.go_(place{page: pageDisks})
 	until(t, s, "the disks", func() bool { return len(s.state.Disks) == 2 })
 	return s

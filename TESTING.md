@@ -52,7 +52,8 @@ The FluidUI spike has it too: `wails3 task fake` in `cmd/vmup-fluid` opens its
 window on the pretend cloud. Take screenshots that others will see on the pretend
 cloud, never with your real VMs. `FAKE=slow` keeps it reading the VMs for a while,
 `FAKE=empty` has none, `FAKE=many` has more, one with a long name, and `FAKE=setup`
-is not logged in. `VMUP_SIZE=800x560` in the environment sets the window's size.
+is not logged in; a login takes a few seconds there. With `FAKE=setup-fails` the first
+login fails, and `FAKE=install` has neither gcloud nor VMs. `VMUP_SIZE=800x560` in the environment sets the window's size.
 
 `go test ./cmd/vmup-fluid` also starts that window, off the screen, on the pretend
 cloud and checks the first frame it draws (`TestFirstFrame`). It is skipped where

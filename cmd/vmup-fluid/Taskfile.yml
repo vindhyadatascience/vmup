@@ -12,7 +12,8 @@ version: '3'
 #                        inspect, drive and screenshot the window from an agent
 #   wails3 task fake     the same on a pretend Google Cloud, with invented VMs and
 #                        files in a temporary home directory: for screenshots.
-#                        FAKE=slow, empty, many or setup shows other states
+#                        FAKE=slow, empty, many, setup, setup-fails or install shows
+#                        other states
 #   wails3 task shot     draw the first frame to OUT=shot.png and quit
 #   wails3 task cross    build for macOS, Windows and Linux with CGO_ENABLED=0
 #

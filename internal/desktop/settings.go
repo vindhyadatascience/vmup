@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"reflect"
 	"strings"
 
 	"github.com/vindhyadatascience/vmup/internal/config"
@@ -20,12 +21,15 @@ type Settings struct {
 	Terminals []terminal.Terminal `json:"terminals"`
 	// AutomaticTerminal is the name of the automatic choice.
 	AutomaticTerminal string `json:"automaticTerminal"`
+
+	Theme string `json:"theme"` // "light", "dark", or empty for the same as the computer
 }
 
 func readSettings() Settings {
 	s := core.GetSettings()
 	return Settings{DataDir: s.DataDir, DefaultDataDir: config.BaseDir(), ImageProject: s.ImageProject,
-		Terminal: s.Terminal, Terminals: core.Terminals(), AutomaticTerminal: core.DefaultTerminal().Name}
+		Terminal: s.Terminal, Terminals: core.Terminals(), AutomaticTerminal: core.DefaultTerminal().Name,
+		Theme: s.Theme}
 }
 
 // SetImageProject changes Settings.ImageProject.
@@ -40,6 +44,15 @@ func (a *App) SetImageProject(project string) error {
 // SetTerminal changes Settings.Terminal.
 func (a *App) SetTerminal(id string) error {
 	if err := core.SetTerminal(id); err != nil {
+		return err
+	}
+	a.change(func() { a.state.Settings = readSettings() })
+	return nil
+}
+
+// SetTheme changes Settings.Theme. "system" means the same as the computer.
+func (a *App) SetTheme(theme string) error {
+	if err := core.SetTheme(theme); err != nil {
 		return err
 	}
 	a.change(func() { a.state.Settings = readSettings() })
@@ -70,6 +83,16 @@ type DataDirPlan struct {
 // PlanDataDir reports what changing the data directory to dir would mean, or why
 // it cannot be used. An empty dir means the default one.
 func (a *App) PlanDataDir(dir string) (DataDirPlan, error) {
+	plan, err := planDataDir(dir)
+	if err == nil {
+		a.mu.Lock()
+		a.dirPlan = &plan
+		a.mu.Unlock()
+	}
+	return plan, err
+}
+
+func planDataDir(dir string) (DataDirPlan, error) {
 	from := config.CanonicalPath(config.DataDir())
 	to := config.CanonicalPath(dir)
 	if strings.TrimSpace(dir) == "" {
@@ -97,13 +120,20 @@ func contentsOf(dir string) DataDirContents {
 }
 
 // SetDataDir changes the data directory to dir, with move taking the VMs and
-// disks along. If there are any it asks first.
+// disks along. If there are any it asks first, unless PlanDataDir last said what
+// this means and that still holds: then the user has seen it.
 func (a *App) SetDataDir(dir string, move bool) (int, error) {
 	title := "Switch data directory"
 	if move {
 		title = "Move data directory"
 	}
+	a.mu.Lock()
+	seen := a.dirPlan
+	a.mu.Unlock()
 	return a.start(target{all: true}, title, func(ctx context.Context, c *core.Core, _ *operation) error {
+		if plan, err := planDataDir(dir); err == nil && seen != nil && reflect.DeepEqual(plan, *seen) {
+			c.Confirm = func(core.Question) bool { return true }
+		}
 		return c.SetDataDir(ctx, dir, move)
 	})
 }

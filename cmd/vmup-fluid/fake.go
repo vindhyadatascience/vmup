@@ -17,16 +17,17 @@ import (
 // newCore returns the real thing, or with VMUP_FAKE_CLOUD=1 the pretend Google
 // Cloud that the browser test mode of cmd/vmup-app has (see TESTING.md), and
 // changes hooks to match. With "slow" reading the VMs takes a while, "empty" has
-// none, "many" has more of them, and "setup" is not logged in. Call done at the
-// end.
+// none, and "many" has more of them. "setup" is not logged in and logging in takes
+// a few seconds, "setup-fails" is the same but the first login fails, and "install"
+// has neither the gcloud command line nor VMs. Call done at the end.
 func newCore(hooks *desktop.Hooks) (c *core.Core, done func(), err error) {
 	mode := os.Getenv(fakeEnv)
 	switch mode {
 	case "", "0":
 		return core.New("app"), func() {}, nil
-	case "1", "slow", "empty", "many", "setup":
+	case "1", "slow", "empty", "many", "setup", "setup-fails", "install":
 	default:
-		return nil, nil, fmt.Errorf("%s is %q; use 1, slow, empty, many or setup", fakeEnv, mode)
+		return nil, nil, fmt.Errorf("%s is %q; use 1, slow, empty, many, setup, setup-fails or install", fakeEnv, mode)
 	}
 	home, err := os.MkdirTemp("", "vmup-fake-")
 	if err != nil {
@@ -34,7 +35,7 @@ func newCore(hooks *desktop.Hooks) (c *core.Core, done func(), err error) {
 	}
 	done = func() { _ = os.RemoveAll(home) }
 	open := fakecloud.New
-	if mode == "empty" {
+	if mode == "empty" || mode == "install" {
 		open = fakecloud.NewEmpty
 	}
 	c, cloud, err := open(home, "app")
@@ -62,7 +63,13 @@ func arrange(cloud *fakecloud.Cloud, mode string) error {
 	switch mode {
 	case "slow":
 		cloud.ReadDelay = 20 * time.Second
-	case "setup":
+	case "install":
+		cloud.NoGCloud = true
+	case "setup", "setup-fails":
+		cloud.LoginTime = 4 * time.Second
+		if mode == "setup-fails" {
+			cloud.FailLogins = 1
+		}
 		cloud.SetLogin(core.AuthLogin, false)
 		cloud.SetLogin(core.AuthADC, false)
 	case "many":

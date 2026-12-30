@@ -332,7 +332,8 @@ export function Retry(id: number): $CancellablePromise<number> {
 
 /**
  * SetDataDir changes the data directory to dir, with move taking the VMs and
- * disks along. If there are any it asks first.
+ * disks along. If there are any it asks first, unless PlanDataDir last said what
+ * this means and that still holds: then the user has seen it.
  */
 export function SetDataDir(dir: string, move: boolean): $CancellablePromise<number> {
     return $Call.ByID(1307847025, dir, move);
@@ -350,6 +351,13 @@ export function SetImageProject(project: string): $CancellablePromise<void> {
  */
 export function SetTerminal(id: string): $CancellablePromise<void> {
     return $Call.ByID(1254162866, id);
+}
+
+/**
+ * SetTheme changes Settings.Theme. "system" means the same as the computer.
+ */
+export function SetTheme(theme: string): $CancellablePromise<void> {
+    return $Call.ByID(1006964091, theme);
 }
 
 /**
