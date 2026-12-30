@@ -376,6 +376,8 @@ is more, and never comes right after a title.
 
 - Closing the window hides it, with its terminals, and the icon brings it back. Quit is in the
   menu and in macOS's own, and asks if work or a terminal would end with it.
+- On Linux without a D-Bus session bus there is no icon (`traybus_linux.go`): Wails 3.2.0
+  panics when it sets one. Closing the window is then the same as Quit.
 - The menu uses the words and order (Running, Status unknown, Not running) of this page, with
   the titles of the groups if there are two at least. A menu bar icon has one colour, so nothing
   depends on colour:

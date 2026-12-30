@@ -4,6 +4,7 @@ package main
 
 import (
 	_ "embed"
+	"log"
 	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -32,12 +33,19 @@ type trayIcon struct {
 	show   func()
 	goTo   func(vm string) // shows the VM's page in the window
 	tray   *application.SystemTray
+	alive  func() bool        // see trayBus
 	items  []desktop.TrayItem // in the menu now
 	filled bool
 }
 
+// newTray returns nil if the system cannot show an icon.
 func newTray(app *application.App, svc *desktop.App, show func(), goTo func(vm string)) *trayIcon {
-	t := &trayIcon{app: app, svc: svc, show: show, goTo: goTo, tray: app.SystemTray.New()}
+	alive, err := trayBus()
+	if err != nil {
+		log.Print("no tray icon, so closing the window quits: ", err)
+		return nil
+	}
+	t := &trayIcon{app: app, svc: svc, show: show, goTo: goTo, tray: app.SystemTray.New(), alive: alive}
 	if runtime.GOOS == "windows" {
 		// There a click opens the app and a right click the menu.
 		t.tray.OnClick(show)
@@ -46,8 +54,14 @@ func newTray(app *application.App, svc *desktop.App, show func(), goTo func(vm s
 	return t
 }
 
+// usable reports whether there is an icon to bring a closed window back with.
+func (t *trayIcon) usable() bool { return t != nil && t.alive() }
+
 // update brings the icon and its menu up to date with st. Calls must not overlap.
 func (t *trayIcon) update(st desktop.State) {
+	if !t.usable() {
+		return
+	}
 	if filled := st.Running() > 0; filled != t.filled || !desktop.SameTray(t.svc.TrayMenu(st), t.items) {
 		t.set(st)
 	}
