@@ -8,6 +8,7 @@
 package fakecloud
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -122,12 +123,9 @@ func (c *Cloud) seed() error {
 		{Name: "datasets", DiskType: "pd-balanced", SizeGB: "200", Formatted: "true"},
 		{Name: "scratch", DiskType: "pd-ssd", SizeGB: "50"},
 	} {
-		d.ProjectID, d.Zone = Project, zone
-		if err := config.WriteDiskTFVars(filepath.Join(config.DiskDir(d.Name), "terraform.tfvars"), d); err != nil {
+		if err := c.AddDisk(d, nil); err != nil {
 			return err
 		}
-		c.disks[key{Project, d.Name}] = &disk{zone: zone, kind: d.DiskType, sizeGB: d.SizeGB,
-			users: map[string]string{}, filesystem: d.Formatted == "true"}
 	}
 	c.disks[key{Project, "datasets"}].users["analysis"] = "rw"
 	// Not managed by vmup yet: there to be imported.
@@ -149,6 +147,21 @@ func (c *Cloud) AddVM(name, machine, ports, status string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.vms[key{Project, name}] = &instance{status: status, zone: zone}
+	return nil
+}
+
+// AddDisk adds a disk that vmup manages, attached to users, which are modes by VM.
+// It is where the VMs are unless d says otherwise.
+func (c *Cloud) AddDisk(d config.DiskConfig, users map[string]string) error {
+	d.ProjectID, d.Zone = cmp.Or(d.ProjectID, Project), cmp.Or(d.Zone, zone)
+	if err := config.WriteDiskTFVars(filepath.Join(config.DiskDir(d.Name), "terraform.tfvars"), d); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	on := map[string]string{}
+	maps.Copy(on, users)
+	c.disks[key{d.ProjectID, d.Name}] = &disk{zone: d.Zone, kind: d.DiskType, sizeGB: d.SizeGB, users: on, filesystem: d.Formatted == "true"}
 	return nil
 }
 

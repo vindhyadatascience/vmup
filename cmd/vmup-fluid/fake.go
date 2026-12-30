@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 	"github.com/vindhyadatascience/vmup/internal/fakecloud"
@@ -75,6 +76,20 @@ func arrange(cloud *fakecloud.Cloud, mode string) error {
 			{"variant-calling", "n2-highmem-16", "", "TERMINATED"},
 		} {
 			if err := cloud.AddVM(vm[0], vm[1], vm[2], vm[3]); err != nil {
+				return err
+			}
+		}
+		for _, d := range []struct {
+			name, kind, size, zone string
+			users                  map[string]string
+		}{
+			{"genomes-reference", "pd-standard", "2000", "", map[string]string{"analysis": "ro", "single-cell-rna-seq-integration-benchmark-2026": "ro"}},
+			{"imaging-raw", "pd-standard", "4000", "", nil},
+			{"notebooks", "pd-balanced", "20", "", nil},
+			{"single-cell-rna-seq-integration-benchmark-2026-results", "pd-ssd", "500", "", nil},
+			{"teaching-eu", "pd-balanced", "50", "europe-west1-b", nil},
+		} {
+			if err := cloud.AddDisk(config.DiskConfig{Name: d.name, DiskType: d.kind, SizeGB: d.size, Zone: d.zone, Formatted: "true"}, d.users); err != nil {
 				return err
 			}
 		}

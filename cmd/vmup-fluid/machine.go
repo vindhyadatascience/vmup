@@ -39,6 +39,7 @@ type headerInputs struct {
 	dark    bool
 	compact bool
 	disks   int
+	rows    bool // there is something to list on the disks page
 	editing string
 	waiting string // why the form cannot be reviewed yet
 	broken  bool
@@ -55,7 +56,7 @@ func (s *screen) renderHeader() {
 			in.vm, in.busy, in.openIn = *vm, s.changing(vm.Name) != nil, s.openIn()
 		}
 	case pageDisks:
-		in.disks = len(s.state.Disks)
+		in.disks, in.rows = len(s.state.Disks), len(s.state.Disks)+len(s.newDisks()) > 0
 	case pageForm:
 		in.editing = s.at.vm
 		if s.form != nil {
@@ -85,12 +86,12 @@ func (s *screen) headerOf(in headerInputs) el {
 		return s.header(pageTitle(title, in.waiting), button("form-cancel", "Cancel", 0, fluidui.Ghost, s.closeForm),
 			button("form-review", "Review…", 0, fluidui.Default, s.reviewForm).Disabled(in.waiting != "" || in.broken))
 	case pageDisks:
-		if in.disks == 0 {
+		if !in.rows { // the page has the buttons
 			return s.header(pageTitle("Data disks", ""))
 		}
-		return s.header(pageTitle("Data disks", fmt.Sprint(in.disks)),
-			button("disk-import", "Import…", lucide.Import, fluidui.Outline, func() { s.newDisk(true) }),
-			button("disk-new", "New disk…", lucide.Plus, fluidui.Default, func() { s.newDisk(false) }))
+		return s.header(pageTitle("Data disks", count(in.disks)),
+			button("disks-import", "Import…", lucide.Import, fluidui.Outline, func() { s.newDisk(true) }),
+			button("disks-new", "New disk…", lucide.Plus, fluidui.Default, func() { s.newDisk(false) }))
 	case pageActivity:
 		return s.header(pageTitle("Activity", ""))
 	case pageSettings:
@@ -140,6 +141,7 @@ func (s *screen) machineHeader(in headerInputs) el {
 	options := []fluidui.SelectOption{
 		{Value: "edit", Label: "Edit…", Icons: fluidui.IconSlots{Leading: lucide.Pencil}, Disabled: in.busy},
 		{Value: "attach", Label: "Attach disk…", Icons: fluidui.IconSlots{Leading: lucide.HardDrive}, Disabled: in.busy || !run},
+		{Value: "detach", Label: "Detach disk…", Inset: true, Disabled: in.busy || len(vm.Disks) == 0},
 		{Kind: fluidui.MenuSeparator, Value: "sep-1"},
 		{Value: "open-in", Label: "Open in another terminal", Icons: fluidui.IconSlots{Leading: lucide.SquareTerminal}, Disabled: !run, Children: in.openIn},
 		{Value: "tunnel-shell", Label: "Open shell through a tunnel", Disabled: !run, Inset: true},
@@ -174,6 +176,8 @@ func (s *screen) machineAction(vm, action string) {
 		s.openForm(vm)
 	case "attach":
 		s.attachDisk(vm, "")
+	case "detach":
+		s.detachFrom(vm)
 	case "tunnel-shell":
 		s.start("Could not open the shell", func() (int, error) { return s.svc.OpenTunnelShell(vm, "") })
 	case "destroy":
@@ -696,12 +700,12 @@ func (s *screen) disksOf(in overviewInputs) el {
 			detail = d.SizeGB + " GB, read only"
 		}
 		rows = append(rows, row(id,
-			icon(id+"-icon", lucide.HardDrive, 16, fluidui.ColorMutedForeground),
+			icon(id+".icon", lucide.HardDrive, 16, fluidui.ColorMutedForeground),
 			fluidui.FlexColumn(
-				text(id+"-name", d.Name).Weight(500).Truncate(),
-				small(id+"-detail", detail).Truncate(),
-			).ID(id+"-text").Grow(1).Basis(px(0)).MinWidth(px(0)),
-			s.link(id+"-detach", "Detach…", func() { s.detachDisk(d.Name, []string{vm.Name}) }).Disabled(in.busy),
+				text(id+".name", d.Name).Weight(500).Truncate(),
+				small(id+".detail", detail).Truncate(),
+			).ID(id+".text").Grow(1).Basis(px(0)).MinWidth(px(0)),
+			s.link(id+".detach", "Detach…", func() { s.detachDisk(d.Name, []string{vm.Name}) }).Disabled(in.busy),
 		))
 	}
 	if len(rows) == 0 {
