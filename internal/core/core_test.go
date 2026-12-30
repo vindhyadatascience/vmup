@@ -34,8 +34,8 @@ type fakeGCloud struct {
 	bootErr error          // from BootDisk
 
 	diskErr error  // from Disk
-	blank   bool   // disks have no filesystem
-	fsErr   error  // from HasFilesystem
+	fsType  string // on the disks; "" if they are blank
+	fsErr   error  // from FilesystemType
 	failOn  string // the disk or copy call that fails
 }
 

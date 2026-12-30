@@ -48,8 +48,8 @@ func (g *fakeGCloud) FindDiskDevice(_ context.Context, vm config.Config, disk st
 	}
 	return "/dev/sdb", g.do("find %s %s", disk, vm.VMName)
 }
-func (g *fakeGCloud) HasFilesystem(context.Context, config.Config, string) (bool, error) {
-	return !g.blank && g.fsErr == nil, g.fsErr
+func (g *fakeGCloud) FilesystemType(context.Context, config.Config, string) (string, error) {
+	return g.fsType, g.fsErr
 }
 func (g *fakeGCloud) FormatDisk(_ context.Context, _ config.Config, device, fsType string) error {
 	return g.do("format %s %s", device, fsType)
@@ -284,16 +284,25 @@ func TestAttachDisk(t *testing.T) {
 			calls: []string{"attach a vm ro"}, res: AttachResult{Attached: true}},
 		{name: "mount", calls: slices.Concat(start, mounted),
 			res: AttachResult{Attached: true, Mounted: true, Device: "/dev/sdb"}},
-		{name: "blank", edit: func(e *env, _ *AttachOptions) { e.g.blank = true },
+		{name: "blank", edit: func(e *env, _ *AttachOptions) { e.g.fsType = "" },
 			calls: slices.Concat(start, []string{"format /dev/sdb ext4"}, mounted),
 			res:   AttachResult{Attached: true, Formatted: true, Mounted: true, Device: "/dev/sdb"}},
+		{name: "blank, xfs chosen", edit: func(e *env, o *AttachOptions) { e.g.fsType, o.FSType = "", "xfs" },
+			calls: slices.Concat(start, []string{"format /dev/sdb xfs", mounted[0], mounted[1], "fstab " + mnt + " xfs rw", mounted[3]}),
+			res:   AttachResult{Attached: true, Formatted: true, Mounted: true, Device: "/dev/sdb"}},
+		// fstab gets the type that is on the disk, whatever was chosen for formatting.
+		{name: "existing xfs", edit: func(e *env, _ *AttachOptions) { e.g.fsType = "xfs" },
+			calls: slices.Concat(start, []string{mounted[0], mounted[1], "fstab " + mnt + " xfs rw", mounted[3]}),
+			res:   AttachResult{Attached: true, Mounted: true, Device: "/dev/sdb"}},
+		{name: "existing ext4, xfs chosen", edit: func(_ *env, o *AttachOptions) { o.FSType = "xfs" },
+			calls: slices.Concat(start, mounted), res: AttachResult{Attached: true, Mounted: true, Device: "/dev/sdb"}},
 		{name: "reformat", edit: func(_ *env, o *AttachOptions) { o.Format, o.FSType, o.Owner = true, "xfs", "" },
 			calls: slices.Concat(start, []string{"format /dev/sdb xfs", mounted[0], mounted[1], "fstab " + mnt + " xfs rw"}),
 			res:   AttachResult{Attached: true, Formatted: true, Mounted: true, Device: "/dev/sdb"}},
 		{name: "read-only", edit: func(_ *env, o *AttachOptions) { o.Mode, o.MountPoint = "ro", "/data" },
 			calls: []string{"attach a vm ro", "ssh vm", "find a vm", mounted[0], "mount /dev/sdb /data ro", "fstab /data ext4 ro"},
 			res:   AttachResult{Attached: true, Mounted: true, Device: "/dev/sdb"}},
-		{name: "read-only blank", edit: func(e *env, o *AttachOptions) { e.g.blank, o.Mode = true, "ro" },
+		{name: "read-only blank", edit: func(e *env, o *AttachOptions) { e.g.fsType, o.Mode = "", "ro" },
 			calls: []string{"attach a vm ro", "ssh vm", "find a vm"}, res: AttachResult{Attached: true, Device: "/dev/sdb"}, fails: true},
 		// Not knowing whether there is a filesystem must not lead to formatting.
 		{name: "check failed", edit: func(e *env, _ *AttachOptions) { e.g.fsErr = errors.New("connection lost") },
@@ -307,7 +316,7 @@ func TestAttachDisk(t *testing.T) {
 			e := setup(t)
 			addVM(t, testConfig("vm"))
 			addDisk(t, e, testDisk("a"))
-			e.g.status["vm"] = "RUNNING"
+			e.g.status["vm"], e.g.fsType = "RUNNING", "ext4"
 			o := opts
 			if tc.edit != nil {
 				tc.edit(e, &o)
