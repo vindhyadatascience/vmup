@@ -31,7 +31,19 @@ var noGPU = []string{
 // It is skipped where there is no GPU, unless VMUP_NEED_SHOT=1. On Linux and
 // Windows WAILS_FLUIDUI_SOFTWARE=1 draws without one. On Linux it also needs a
 // display and is skipped without.
-func TestFirstFrame(t *testing.T) {
+func TestFirstFrame(t *testing.T) { firstFrame(t, "VMUP_OFFSCREEN=1") }
+
+// TestFirstFrameWithoutSessionBus shows the window, since without one on the screen
+// there is no tray icon, which is what needs the bus.
+func TestFirstFrameWithoutSessionBus(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has one")
+	}
+	firstFrame(t, "VMUP_OFFSCREEN=", "DBUS_SESSION_BUS_ADDRESS=unix:path="+filepath.Join(t.TempDir(), "none"))
+}
+
+func firstFrame(t *testing.T, env ...string) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("builds and runs the app")
 	}
@@ -64,10 +76,11 @@ func TestFirstFrame(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin)
-	cmd.Env = append(os.Environ(), "WAILS_SHOT="+shot, "VMUP_FAKE_CLOUD=1", "VMUP_OFFSCREEN=1", "VMUP_THEME=light", "VMUP_SIZE=",
+	cmd.Env = append(os.Environ(), "WAILS_SHOT="+shot, "VMUP_FAKE_CLOUD=1", "VMUP_THEME=light", "VMUP_SIZE=",
 		"HOME="+home, "USERPROFILE="+home,
 		"CI=1",      // or a failure waits for someone to read a dialog
 		"TERM=dumb") // or it asks the login shell for its environment
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		for _, reason := range noGPU {

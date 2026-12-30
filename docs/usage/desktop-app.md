@@ -154,6 +154,9 @@ and closes their tunnels, and opens what is behind them in the browser.
 Closing the window leaves the app running there, with its terminals. **Quit vmup** in the
 menu ends it, and asks first if a terminal is open or something is still running.
 
+On Linux the icon needs a D-Bus session bus, which containers, SSH sessions and some small
+window managers do not have. There the app has no icon, and closing the window quits it.
+
 When a longer operation finishes, or any fails, while you are not looking at the window,
 you get a notification.
 

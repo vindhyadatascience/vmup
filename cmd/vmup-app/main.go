@@ -82,8 +82,8 @@ func run() error {
 		Terminal: s.output,
 		StateChanged: func(st desktop.State) {
 			s.setState(st)
-			if tray != nil {
-				tray.update(st)
+			tray.update(st)
+			if notes != nil {
 				notes.update(st)
 			}
 		},
@@ -178,9 +178,14 @@ func run() error {
 	win.OnWindowEvent(events.Common.WindowMinimise, func(*application.WindowEvent) { svc.SetVisible(false) })
 	if !offscreen {
 		// Closing hides the window, with its terminals; the icon brings it back.
+		// Without one it quits, which may ask first in the window.
 		win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-			win.Hide()
 			e.Cancel()
+			if tray.usable() {
+				win.Hide()
+			} else {
+				app.Quit()
+			}
 		})
 		tray = newTray(app, svc, show, func(vm string) {
 			show()
