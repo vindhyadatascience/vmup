@@ -113,7 +113,7 @@ func look() skins.Family {
 	l.Muted, l.MutedForeground = rgb(0xf0eee7), rgb(0x62626f)
 	l.Accent, l.AccentForeground = rgb(0xe6def0), rgb(0x42246a)
 	l.Destructive, l.DestructiveForeground = rgb(0xb3261e), rgb(0xffffff)
-	l.Border, l.Input, l.Ring = rgb(0xdedbd0), rgb(0xb9b5a8), rgb(0x7d55b3)
+	l.Border, l.Input, l.Ring = rgb(0xdedbd0), rgb(0x89857a), rgb(0x7d55b3)
 	l.Sidebar, l.SidebarForeground, l.SidebarBorder = rgb(0xefede6), l.Foreground, rgb(0xdedbd0)
 
 	d := base.Dark
@@ -125,7 +125,7 @@ func look() skins.Family {
 	d.Muted, d.MutedForeground = rgb(0x33333d), rgb(0xa9a9ba)
 	d.Accent, d.AccentForeground = rgb(0x3a385e), rgb(0xe2e2ff)
 	d.Destructive, d.DestructiveForeground = rgb(0xf28b82), rgb(0x2a1513)
-	d.Border, d.Input, d.Ring = rgb(0x454552), rgb(0x6a6a7c), rgb(0xa3a3f5)
+	d.Border, d.Input, d.Ring = rgb(0x454552), rgb(0x80809a), rgb(0xa3a3f5)
 	d.Sidebar, d.SidebarForeground, d.SidebarBorder = rgb(0x1f1f26), d.Foreground, rgb(0x383843)
 
 	for _, t := range []*fluidui.Theme{&l, &d} {

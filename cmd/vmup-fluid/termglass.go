@@ -46,7 +46,9 @@ func (s *screen) glass(v *termView) el {
 
 func (*glass) Measure(fluidui.ElementConstraints) fluidui.ElementSize { return fluidui.ElementSize{} }
 func (*glass) Layout(fluidui.ElementSize)                             {}
-func (*glass) Paint(*fluidui.Renderer, fluidui.CustomPaintContext)    {}
+func (g *glass) Paint(r *fluidui.Renderer, _ fluidui.CustomPaintContext) {
+	g.v.drawComposition(r)
+}
 
 func (g *glass) HandleEvent(_ fluidui.CustomElementContext, e fluidui.CustomElementEvent) bool {
 	switch e.Kind {
@@ -157,6 +159,13 @@ const doubleClick = 400 * time.Millisecond
 // where there is none) the user selects text whatever the program wants.
 func (s *screen) pointAt(v *termView, e fluidui.PointerEvent) {
 	c := &v.clicks
+	switch e.Phase {
+	case fluidui.PointerPress:
+		v.pressed = true
+	case fluidui.PointerRelease, fluidui.PointerCancel:
+		v.pressed = false
+		v.shown.stale = true // it was not read during a selection
+	}
 	if e.Phase == fluidui.PointerPress {
 		at := v.cellAt(e.X, e.Y)
 		c.force, c.picked = false, false
@@ -281,19 +290,21 @@ func (p *pocket) WriteText(text string) error { p.text = text; return nil }
 // text is all that the terminal holds. The toolkit gives it away only as a selection
 // that is copied, so afterwards nothing is selected.
 func (v *termView) text() termText {
-	var p pocket
-	v.ownMouse(func() {
-		v.drag(cell{}, cell{math.MaxInt32, max(v.cols-1, 0)})
-		clipboard := v.ui.Clipboard
-		v.ui.Clipboard = &p
-		v.term.CopySelection()
-		v.ui.Clipboard = clipboard
-	})
+	text := v.copyRows(0, math.MaxInt32)
 	v.unselect()
-	if p.text == "" {
+	if text == "" {
 		return termText{}
 	}
-	return readText(strings.Split(p.text, "\n"))
+	return readText(strings.Split(text, "\n"))
+}
+
+// copyRows selects whole rows and returns their text.
+func (v *termView) copyRows(from, to int) (text string) {
+	v.ownMouse(func() {
+		v.drag(cell{row: from}, cell{to, max(v.cols-1, 0)})
+		text = v.selected()
+	})
+	return text
 }
 
 // selectText selects the characters from up to to.

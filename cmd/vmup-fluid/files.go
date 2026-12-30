@@ -135,6 +135,7 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 			s.post(s.render)
 		},
 	}).ID("files-direction")
+	direction = named(direction, "Direction")
 
 	pick := func(folder bool) func() {
 		return func() {
@@ -169,10 +170,11 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 	if in.down {
 		localName, localHint, remoteName = "To this computer", "A folder, or a new name for the file.", "From "+in.vm
 	}
-	chooser[0] = chooser[0].AccessibleName(localName)
+	chooser[0] = described(chooser[0].AccessibleName(localName), "files-here-problem", "files-here-hint")
 	here := labelled("files-here", localName, localHint, "files-local", f.noLocal, fluidui.FlexRow(chooser...).ID("files-local-row").Gap(space2))
 	there := labelled("files-there", remoteName, "~ is your home folder on the VM.", "files-remote", f.noRemote,
-		fluidui.Input().ID("files-remote").AccessibleName(remoteName).BindValue(f.remote).Invalid(in.noRemote).OnChange(func(string) { s.mend(f.noRemote) }))
+		described(fluidui.Input().ID("files-remote").AccessibleName(remoteName), "files-there-problem", "files-there-hint").
+			BindValue(f.remote).Invalid(in.noRemote).OnChange(func(string) { s.mend(f.noRemote) }))
 	ends := []el{here, there}
 	if in.down {
 		ends = []el{there, here}
@@ -193,7 +195,9 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 				s.post(func() {
 					field := f.refuse(err)
 					s.render()
-					if field != "" {
+					if field == "" {
+						s.say(true, f.problem.Get())
+					} else {
 						s.ui.FocusWidget(field)
 						if field == "files-local" {
 							_ = s.ui.SetSelection(field, 0, len(f.local.Get()))
@@ -250,16 +254,16 @@ func (s *screen) copyRow(o desktop.Op) el {
 	parts := []el{text(id+"-title", o.Title).Weight(500).Truncate()}
 	if o.Progress != nil {
 		detail = fmt.Sprintf("%d%% · %s", o.Progress.Percent, o.Progress.Detail)
-		parts = append(parts, fluidui.NewProgress(float64(o.Progress.Percent)/100).ID(id+"-bar").Fluid().Height(px(4)))
+		parts = append(parts, fluidui.NewProgress(float64(o.Progress.Percent)/100).ID(id+"-bar").AccessibleName(o.Title).Fluid().Height(px(4)))
 	} else if o.Message != "" {
 		detail = sentence(o.Message)
 	} else if o.Ended != 0 {
 		detail += ", took " + took(o)
 	}
 	parts = append(parts, small(id+"-detail", detail).Truncate())
-	end := s.link(id+"-log", "Show log", func() { s.showLog(o) })
+	end := s.link(id+"-log", "Show log", func() { s.showLog(o) }).AccessibleName("Show log of " + o.Title)
 	if o.Status == desktop.OpRunning {
-		end = s.link(id+"-cancel", "Cancel", func() { s.svc.Cancel(o.ID) }).Disabled(o.Cancelling)
+		end = s.link(id+"-cancel", "Cancel", func() { s.svc.Cancel(o.ID) }).AccessibleName("Cancel: " + o.Title).Disabled(o.Cancelling)
 	}
 	return row(id, icon(id+"-icon", glyph, 16, ink),
 		fluidui.FlexColumn(parts...).ID(id+"-text").Gap(3).Grow(1).Basis(px(0)).MinWidth(px(0)), end)

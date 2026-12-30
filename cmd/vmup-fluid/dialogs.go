@@ -69,7 +69,7 @@ func (s *screen) footer(actions ...el) el {
 // stays; otherwise then is called, or the dialog closes if it is nil.
 func (s *screen) submit(problem *fluidui.Property[string], fn func() error, then func()) {
 	problem.Set("")
-	s.submitOr(func(err error) { problem.Set(sentence(err.Error())) }, fn, then)
+	s.submitOr(func(err error) { s.complain(problem, sentence(err.Error())) }, fn, then)
 }
 
 // submitOr is submit with another way to show the error. Until fn is done the
@@ -247,7 +247,7 @@ func (f *dialogForm) refuse(err error) {
 			}
 		}
 	}
-	f.problem.Set(sentence(err.Error()))
+	f.s.complain(f.problem, sentence(err.Error()))
 }
 
 // focus puts the keyboard into a field, with its text selected to type over, and

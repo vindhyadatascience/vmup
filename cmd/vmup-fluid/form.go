@@ -330,6 +330,7 @@ func (f *vmForm) refuse(err error) string {
 func (s *screen) showProblem(field string) {
 	s.render() // the edges of the fields
 	if field == "" {
+		s.say(true, s.form.problem.Get())
 		_ = s.ui.ScrollTo("page-scroll", 0, 0)
 		return
 	}

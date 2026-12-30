@@ -149,7 +149,7 @@ func (s *screen) portFields(f *vmForm) []el {
 		).ID("form-ports-names").Gap(space2).Fluid())
 		for i, r := range f.ports {
 			input := func(field, name string, p *fluidui.Property[string], wrong *bool) el {
-				return fluidui.Input().ID(r.field(field)).AccessibleName(fmt.Sprintf("%s, row %d", name, i+1)).BindValue(p).Invalid(*wrong).Fluid().OnChange(func(string) {
+				return described(fluidui.Input().ID(r.field(field)).AccessibleName(fmt.Sprintf("%s, row %d", name, i+1)), r.field("problem"), r.field("also"), "form-ports-problem").BindValue(p).Invalid(*wrong).Fluid().OnChange(func(string) {
 					r.localWrong, r.remoteWrong, r.labelWrong = false, false, false
 					r.problem.Set("")
 					s.mend(f.problems["form-ports"])

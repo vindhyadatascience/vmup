@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
@@ -46,6 +47,16 @@ type termView struct {
 	still          bool    // what is sent is not typed, so it does not scroll
 	wheelX, wheelY float64 // not yet passed on
 	clicks         clicks
+
+	// What termspeech.go needs.
+	shown       shownText
+	asked       *string // takes the answer to a question of vmup's own
+	cursor      cell    // counted from the top of the screen
+	cursorOld   bool    // there was output since
+	cursorKnown bool
+	composing   *composition
+	alt         time.Time // when a key was last pressed with Alt
+	pressed     bool      // the pointer is down on it
 }
 
 func (v *termView) box() string { return fmt.Sprintf("term-%d-box", v.id) }
@@ -171,6 +182,7 @@ func (s *screen) layoutTerminals() {
 	theme := s.palette().terminal()
 	for id, v := range s.terms {
 		v.term.Root().Hidden = !slices.Contains(shown, id)
+		v.describe(s.terminalName(id))
 		if box, ok := s.ui.Lookup(v.box()); ok {
 			box.Hidden = v.term.Root().Hidden
 			if line, ok := s.ui.Lookup(v.box() + "-focus"); ok {
@@ -184,6 +196,22 @@ func (s *screen) layoutTerminals() {
 			_ = v.term.SetTheme(&theme)
 		}
 	}
+}
+
+// terminalName is what a screen reader calls a terminal: as its tab, with where it is.
+func (s *screen) terminalName(id int) string {
+	for _, t := range s.state.Terminals {
+		if t.ID != id {
+			continue
+		}
+		where := "this computer"
+		if t.VM != "" {
+			where = t.VM
+		}
+		all := s.sessions(t.VM)
+		return tabName(t, slices.IndexFunc(all, func(o desktop.Terminal) bool { return o.ID == id })) + " on " + where
+	}
+	return "Terminal"
 }
 
 func (s *screen) addTerminal(id int) error {
@@ -224,13 +252,16 @@ func (s *screen) buildTerminal(v *termView) error {
 		FontSize:   fontSize,
 		OnInput:    v.input,
 		OnResponse: func(text string) {
-			if !v.quiet {
+			if v.asked != nil {
+				*v.asked += text
+			} else if !v.quiet {
 				v.send(fixReply(text))
 			}
 		},
 		OnResize: func(cols, rows int) { // a program asked for 80 or 132 columns
 			v.cols, v.rows = cols, rows
 			v.resize(cols, rows)
+			v.changed()
 		},
 		OnLink: func(link string) { _ = s.svc.OpenLink(link) },
 	})
@@ -244,10 +275,14 @@ func (s *screen) buildTerminal(v *termView) error {
 	if w, ok := s.ui.Lookup(term.Root().ID + "::screen"); ok && w.Paint != nil {
 		w.Paint = joinBoxes(w.Paint)
 	}
+	term.Root().TextInputSource = v
+	v.describe("Terminal")
+	v.changed()
 	v.press = term.Root().OnPointer
 	// The terminal's own handler sends Enter, the arrows, Ctrl-C and so on.
 	v.key = term.Root().OnKey
 	term.Root().OnKey = func(key fluidui.Key, mods fluidui.Modifiers) bool {
+		v.noteAlt(key, mods)
 		return s.clipboardKey(v, key, mods) || s.shortcut(key, mods) || v.key != nil && v.key(key, mods)
 	}
 	return nil
@@ -263,6 +298,7 @@ func (v *termView) attach() (rest pty.Output, err error) {
 	}
 	if v.offset == 0 || v.offset < r.Offset {
 		_ = v.term.Clear()
+		v.changed()
 		v.modes = pty.Modes{}
 		if r.Cols > 0 && r.Rows > 0 && (v.cols == 0 || v.rows == 0) {
 			_ = v.term.Resize(r.Cols, r.Rows)
@@ -283,6 +319,7 @@ func (v *termView) write(p []byte) {
 	full := v.modes.FullScreen()
 	_, _ = v.modes.Write(p)
 	_, _ = v.term.Write(p)
+	v.changed()
 	if v.modes.FullScreen() != full {
 		v.unselect() // the text selected is gone
 	}
@@ -344,6 +381,7 @@ func (s *screen) fit() bool {
 		}
 		v.cols, v.rows = cols, rows
 		v.resize(cols, rows)
+		v.changed()
 		changed = true
 	}
 	return changed

@@ -143,7 +143,7 @@ func (s *screen) settingsPage(set desktop.Settings, f *settingsForm) el {
 	}
 	images := typed("set-images", "Image project", "A Google Cloud project whose images are offered first for a new VM. Leave it empty for the public ones only.",
 		"None", set.ImageProject, f.images, f.imagesProblem, saveImages,
-		button("set-images-save", "Save", 0, fluidui.Outline, saveImages).BindEnabled(enabled(f.images, set.ImageProject)))
+		button("set-images-save", "Save", 0, fluidui.Outline, saveImages).AccessibleName("Save the image project").BindEnabled(enabled(f.images, set.ImageProject)))
 
 	changeDir := func() { s.planDataDir(f) }
 	dir := typed("set-dir", "Data folder", "The configuration and Terraform state of your VMs and disks. The vmup command line uses it too. Leave it empty for the usual one.",
@@ -160,7 +160,7 @@ func (s *screen) settingsPage(set desktop.Settings, f *settingsForm) el {
 				}
 			}()
 		}),
-		button("set-dir-save", "Change…", 0, fluidui.Outline, changeDir).BindEnabled(enabled(f.dir, set.DataDir)))
+		button("set-dir-save", "Change…", 0, fluidui.Outline, changeDir).AccessibleName("Change the data folder").BindEnabled(enabled(f.dir, set.DataDir)))
 
 	return scrollRegion("page", s.formColumns(), append(s.twoColumns("set-columns",
 		[]el{card("set-look", "Appearance", theme), card("set-terminals", "Terminals", outside)},
@@ -267,7 +267,7 @@ func (s *screen) changeDataDir(plan desktop.DataDirPlan) {
 				},
 				Value:    how.Get(),
 				OnChange: how.Set,
-			}).ID("dir-how").Fluid(),
+			}).ID("dir-how").AccessibleName("The VMs and disks in the old folder").Fluid(),
 			small("dir-how-hint", "").Fluid().BindText(fluidui.Computed(how, func(h string) string {
 				if h == "move" {
 					return "vmup keeps managing your VMs and disks."
@@ -380,6 +380,7 @@ func (s *screen) setup(in setupInputs) el {
 		var mark el
 		if done {
 			mark = icon(id+"-mark", lucide.CircleCheck, 22, p.ok).AccessibleName("Done")
+			mark = semantics(mark, func(a *fluidui.AccessibilityOptions) { a.Role = fluidui.AccessibilityImage })
 		} else {
 			mark = fluidui.FlexRow(fluidui.Text(fmt.Sprint(i+1)).ID(id+"-number").FontSize(textSmall).Weight(600)).ID(id+"-mark").
 				Size(22, 22).NoShrink().Center().Radius(11).Border(1.5, fluidui.Paint{Theme: fluidui.ColorMutedForeground})
