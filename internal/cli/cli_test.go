@@ -97,8 +97,8 @@ func (g *fakeGCloud) DetachDisk(_ context.Context, vm config.Config, disk string
 func (g *fakeGCloud) FindDiskDevice(context.Context, config.Config, string, func(int)) (string, error) {
 	return "/dev/sdb", nil
 }
-func (g *fakeGCloud) HasFilesystem(context.Context, config.Config, string) (bool, error) {
-	return false, nil
+func (g *fakeGCloud) FilesystemType(context.Context, config.Config, string) (string, error) {
+	return "", nil
 }
 func (g *fakeGCloud) FormatDisk(context.Context, config.Config, string, string) error {
 	if g.failFormat {

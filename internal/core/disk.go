@@ -516,7 +516,7 @@ type AttachOptions struct {
 	Mount      bool
 	MountPoint string // default /mnt/disks/<disk>
 	Format     bool   // format it even if it has a filesystem, erasing its data
-	FSType     string // "ext4" (the default) or "xfs"
+	FSType     string // for formatting: "ext4" (the default) or "xfs"
 	Owner      string // the user to own the mount point; empty leaves it as it is
 }
 
@@ -652,10 +652,11 @@ func (c *Core) mount(ctx context.Context, vm config.Config, opts AttachOptions, 
 	say("Disk device: %s", device)
 
 	say("Checking filesystem on %s...", device)
-	hasFS, err := c.GCloud.HasFilesystem(ctx, vm, device)
+	fsType, err := c.GCloud.FilesystemType(ctx, vm, device)
 	if err != nil {
 		return err // guessing that there is none would erase the disk
 	}
+	hasFS := fsType != ""
 	switch {
 	case opts.Mode == "ro" && !hasFS:
 		return errors.New("it has no filesystem, and formatting it requires read/write mode")
@@ -674,6 +675,7 @@ func (c *Core) mount(ctx context.Context, vm config.Config, opts AttachOptions, 
 			return err
 		}
 		res.Formatted = true
+		fsType = opts.FSType
 		say("Format complete.")
 		if err := markFormatted(opts.Disk); err != nil {
 			c.emit(Warning{Disk: opts.Disk, Text: fmt.Sprintf("could not save that the disk is formatted: %v", err)})
@@ -691,7 +693,7 @@ func (c *Core) mount(ctx context.Context, vm config.Config, opts AttachOptions, 
 
 	// It is mounted for this session even if the rest fails.
 	say("Configuring /etc/fstab for persistent mount...")
-	if err := c.GCloud.ConfigureFstab(ctx, vm, device, opts.MountPoint, opts.FSType, opts.Mode); err != nil {
+	if err := c.GCloud.ConfigureFstab(ctx, vm, device, opts.MountPoint, fsType, opts.Mode); err != nil {
 		c.emit(Warning{VM: vm.VMName, Disk: opts.Disk, Text: fmt.Sprintf("fstab configuration failed: %v", err)})
 	} else {
 		say("Fstab configured (with nofail).")
