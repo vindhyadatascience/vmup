@@ -15,8 +15,7 @@ import (
 )
 
 // newCore returns the real thing, or with VMUP_FAKE_CLOUD=1 the pretend Google
-// Cloud that the browser test mode of cmd/vmup-app has (see TESTING.md), and
-// changes hooks to match. With "slow" reading the VMs takes a while, "empty" has
+// Cloud of internal/fakecloud (see TESTING.md), and changes hooks to match. With "slow" reading the VMs takes a while, "empty" has
 // none, and "many" has more of them. "setup" is not logged in and logging in takes
 // a few seconds, "setup-fails" is the same but the first login fails, and "install"
 // has neither the gcloud command line nor VMs. Call done at the end.

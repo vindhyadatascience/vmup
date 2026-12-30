@@ -1,7 +1,6 @@
 # The design of the desktop app
 
-This is the design that `cmd/vmup-fluid` implements and that the rest of the port to
-FluidUI follows. The code is the reference for exact values: tokens are in `theme.go`,
+This is the design that `cmd/vmup-app` implements, with Wails FluidUI. The code is the reference for exact values: tokens are in `theme.go`,
 shared components in `ui.go`. Change this page and the code together.
 
 Contents: [principles](#principles) · [structure](#structure) · [layout](#layout) ·
@@ -371,8 +370,7 @@ is more, and never comes right after a title.
 
 ### Tray and notifications (vmup-3np.j8tr)
 
-`tray.go`, `notify.go`; what the menu says is in `internal/desktop/tray.go`, which the React app
-uses too.
+`tray.go`, `notify.go`; what the menu says is in `internal/desktop/tray.go`.
 
 ![The menu of the tray icon](screens/tray.png)
 
@@ -538,7 +536,7 @@ in the version we use, its workaround can go:
 This repository is public. Take pictures only on the pretend Google Cloud, whose VMs are
 invented, and look at each before committing it:
 
-    cd cmd/vmup-fluid
+    cd cmd/vmup-app
     TMPDIR=/tmp/vmup-demo VMUP_SIZE=800x560 wails3 task fake THEME=dark OFFSCREEN=1 FAKE=many
 
 Then drive the window over MCP. `FAKE` is `1` if left out, or `slow` (loading), `empty`,

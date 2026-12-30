@@ -10,12 +10,12 @@ import (
 
 // Copy describes files to copy between this computer and a VM.
 type Copy struct {
-	VM       string `json:"vm"`
-	Download bool   `json:"download"` // from the VM to this computer
-	Local    string `json:"local"`
-	Remote   string `json:"remote"`
-	Recurse  bool   `json:"recurse"` // needed to download a directory
-	Compress bool   `json:"compress"`
+	VM       string
+	Download bool // from the VM to this computer
+	Local    string
+	Remote   string
+	Recurse  bool // needed to download a directory
+	Compress bool
 }
 
 // CopyFiles copies files to or from a VM, overwriting what is there.

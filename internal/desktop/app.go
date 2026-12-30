@@ -1,7 +1,6 @@
 // Package desktop is the desktop app without its windows: it runs core's
 // operations in the background, keeps the state the user interface shows, and
-// says when that changes. cmd/vmup-fluid and cmd/vmup-app put a window and a tray
-// icon on it.
+// says when that changes. cmd/vmup-app puts a window and a tray icon on it.
 package desktop
 
 import (
@@ -14,13 +13,6 @@ import (
 
 	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/pty"
-)
-
-// Names of the events App emits.
-const (
-	EventState = "state" // data: State
-	EventLines = "lines" // data: []Line, new or redrawn lines of the operations' logs
-	EventTerm  = "term"  // data: pty.Output, what a terminal in the app shows
 )
 
 // How often App looks for changes made elsewhere. Reading the VMs takes a few
@@ -38,13 +30,17 @@ const (
 // maxOps is how many operations are kept in the activity list.
 const maxOps = 30
 
-// Hooks connect App to the program around it. All but Emit may be nil. None
+// Hooks connect App to the program around it. Any of them may be nil. None
 // may call back into App before returning, except from another goroutine.
 type Hooks struct {
-	// Emit sends an event to the user interface.
-	Emit func(name string, data any)
-	// StateChanged receives every state that is emitted, one at a time.
+	// StateChanged receives the state when it has changed, one at a time.
 	StateChanged func(State)
+	// Lines receives new or redrawn lines of the operations' logs, before the
+	// state that goes with them.
+	Lines func([]Line)
+	// Terminal receives what the terminals in the app show. For one terminal the
+	// calls do not overlap.
+	Terminal func(pty.Output)
 	// Show brings the window to the front, because there is a question in it.
 	Show func()
 	// OpenURL opens a URL in the user's browser.
@@ -61,10 +57,9 @@ type Hooks struct {
 	SSHCommand func(vm string) (*exec.Cmd, error)
 }
 
-// App is the service the user interface calls. Methods
-// that start an operation return its ID at once; how it goes shows up in the
-// state and the log lines. Those that take a context look something up first
-// and may take a few seconds.
+// App is what the user interface calls. Methods that start an operation return
+// its ID at once; how it goes shows up in the state and the log lines. Those that
+// take a context look something up first and may take a few seconds.
 type App struct {
 	core    *core.Core // for reading, and as a template for each operation's Core
 	version string
@@ -79,14 +74,14 @@ type App struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	kick   chan struct{} // asks for a refresh
-	dirty  chan struct{} // asks for an emit
+	dirty  chan struct{} // asks for StateChanged
 	wg     sync.WaitGroup
 	ptys   *pty.Manager // the terminals in state.Terminals
 
 	mu       sync.Mutex
 	state    State // Ops and Question are filled in by snapshot
 	ops      []*operation
-	pending  []Line // log lines not yet emitted
+	pending  []Line // log lines Hooks.Lines has not had yet
 	asked    []*question
 	dirPlan  *DataDirPlan // what PlanDataDir said last
 	nextID   int
@@ -132,8 +127,6 @@ func New(c *core.Core, version string, hooks Hooks) *App {
 }
 
 // Start begins watching the VMs and tunnels.
-//
-//wails:ignore
 func (a *App) Start() {
 	go a.publishLoop()
 	a.wg.Add(2)
@@ -144,8 +137,6 @@ func (a *App) Start() {
 // Stop cancels what is running, closes the terminals in the app and gives it all
 // a moment to end. Tunnels stay up.
 // It does not insist: a Hook may be waiting for the very thread Stop is called on.
-//
-//wails:ignore
 func (a *App) Stop() {
 	a.mu.Lock() // so that nothing is added to wg from here on
 	a.cancel()
@@ -164,8 +155,6 @@ func (a *App) Stop() {
 
 // SetVisible tells App whether its window is on screen; it checks for changes
 // less often while it is not.
-//
-//wails:ignore
 func (a *App) SetVisible(visible bool) {
 	a.mu.Lock()
 	a.visible = visible
@@ -176,15 +165,16 @@ func (a *App) SetVisible(visible bool) {
 	}
 }
 
-// State returns the current state. Later ones come as EventState.
+// State returns the current state. Later ones go to
+// Hooks.StateChanged.
 func (a *App) State() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.snapshot()
 }
 
-// Lines returns the logs of all operations so far. Later lines come as
-// EventLines.
+// Lines returns the logs of all operations so far. Later lines go to
+// Hooks.Lines.
 func (a *App) Lines() []Line {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -226,7 +216,7 @@ func (a *App) openURL(url string) error {
 	return a.hooks.OpenURL(url)
 }
 
-// change edits the state under the lock and has it emitted.
+// change edits the state under the lock and has it published.
 func (a *App) change(edit func()) {
 	a.mu.Lock()
 	edit()
@@ -241,7 +231,7 @@ func (a *App) publish() {
 	}
 }
 
-// publishLoop is the only one to emit, so events go out in order.
+// publishLoop is the only one to call Lines and StateChanged, so they come in order.
 func (a *App) publishLoop() {
 	for {
 		select {
@@ -260,10 +250,9 @@ func (a *App) publishLoop() {
 		st, lines := a.snapshot(), a.pending
 		a.pending = nil
 		a.mu.Unlock()
-		if len(lines) > 0 {
-			a.hooks.Emit(EventLines, lines)
+		if len(lines) > 0 && a.hooks.Lines != nil {
+			a.hooks.Lines(lines)
 		}
-		a.hooks.Emit(EventState, st)
 		if a.hooks.StateChanged != nil {
 			a.hooks.StateChanged(st)
 		}

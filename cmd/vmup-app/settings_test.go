@@ -37,11 +37,7 @@ func cloudScreen(t *testing.T, arrange func(*fakecloud.Cloud)) *screen {
 	arrange(cloud)
 	s, _ := pressScreen(t)
 	s.state = desktop.State{}
-	hooks := desktop.Hooks{StateChanged: s.setState, Emit: func(_ string, data any) {
-		if lines, ok := data.([]desktop.Line); ok {
-			s.addLines(lines)
-		}
-	}}
+	hooks := desktop.Hooks{StateChanged: s.setState, Lines: s.addLines}
 	if err := fakecloud.Hooks(&hooks, cloud); err != nil {
 		t.Fatal(err)
 	}

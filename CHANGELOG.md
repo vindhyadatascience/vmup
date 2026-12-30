@@ -18,6 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Terraform stops with an error if an update would replace a VM and you were not
   asked about that.
 
+### Changed
+- The desktop app has a new user interface, which it draws itself on the GPU
+  instead of in a web view. Each VM has a page with its tunnels, terminals, files
+  and history, a command palette finds every action, and notifications say when
+  something is done. It does what it did before. Building it no longer needs
+  Node.js, nor GTK's and WebKit's development packages on Linux. As before, there
+  is no download yet.
+
+### Removed
+- The test build of the desktop app that served it to a browser. A development
+  build can instead be driven over MCP, on a pretend Google Cloud; see
+  [TESTING.md](TESTING.md).
+
 ## [1.10.2] - 2026-12-24
 
 ### Fixed

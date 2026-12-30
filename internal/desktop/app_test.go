@@ -213,16 +213,11 @@ func setup(t *testing.T) *env {
 		lines:  map[int][]string{},
 	}
 	e.App = New(&core.Core{GCloud: e.g, Terraform: e.tf, Tunnels: e.tun, FrontEnd: "app"}, "test", Hooks{
-		Emit: func(name string, data any) {
-			if name == EventTerm {
-				e.terms <- data.(pty.Output)
-			}
-			if name != EventLines {
-				return
-			}
+		Terminal: func(out pty.Output) { e.terms <- out },
+		Lines: func(lines []Line) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			for _, l := range data.([]Line) {
+			for _, l := range lines {
 				for len(e.lines[l.Op]) <= l.Index {
 					e.lines[l.Op] = append(e.lines[l.Op], "")
 				}

@@ -1,4 +1,4 @@
-//go:build !desktop && !server
+//go:build !desktop
 
 package main
 
@@ -8,6 +8,6 @@ import (
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, `vmup-app was built without its user interface: build it with "wails3 task build"`)
+	fmt.Fprintln(os.Stderr, `vmup-app was built without its user interface: build it with the tag "desktop"`)
 	os.Exit(1)
 }

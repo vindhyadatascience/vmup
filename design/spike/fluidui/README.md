@@ -1,11 +1,11 @@
 # FluidUI spike
 
-`cmd/vmup-fluid` is the desktop app drawn with Wails v3.2.0's FluidUI (Go widgets on
+`cmd/vmup-app` began as this: the desktop app drawn with Wails v3.2.0's FluidUI (Go widgets on
 the GPU, no web view): the VM list with live status, Start and Stop behind confirm
 dialogs, and in-app terminals (SSH to a VM, or a shell on this computer) on the
 existing PTY manager. It uses `internal/desktop` directly, with no bindings layer.
 
-Run it from `cmd/vmup-fluid`:
+Run it from `cmd/vmup-app`:
 
     wails3 task run            # THEME=light or THEME=dark to force a theme
     wails3 task mcp            # MCP server on http://127.0.0.1:8765/mcp (MCP=host:port)
@@ -13,8 +13,9 @@ Run it from `cmd/vmup-fluid`:
     wails3 task shot OUT=x.png # first frame to a PNG, then quit
     wails3 task cross          # CGO_ENABLED=0 builds for macOS, Windows and Linux
 
-The design has since moved on: see [design/desktop.md](../../desktop.md). What
-follows is the spike as it was.
+The spike has since become the desktop app, `cmd/vmup-app`, and the React app it is
+compared with below is gone. The design has moved on too: see
+[design/desktop.md](../../desktop.md). What follows is the spike as it was.
 
 ## Screenshots
 

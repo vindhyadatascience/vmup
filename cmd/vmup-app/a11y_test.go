@@ -16,7 +16,6 @@ import (
 
 	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
-	"github.com/vindhyadatascience/vmup/internal/pty"
 )
 
 // fakeScreen is the whole app on the pretend cloud, laid out but not drawn.
@@ -31,14 +30,8 @@ func fakeScreen(t *testing.T, mode string) *screen {
 	}
 	s := newScreen()
 	hooks := desktop.Hooks{
-		Emit: func(_ string, data any) {
-			switch data := data.(type) {
-			case pty.Output:
-				s.output(data)
-			case []desktop.Line:
-				s.addLines(data)
-			}
-		},
+		Lines:        s.addLines,
+		Terminal:     s.output,
 		StateChanged: s.setState,
 		Show:         func() {},
 		OpenURL:      func(string) error { return nil },

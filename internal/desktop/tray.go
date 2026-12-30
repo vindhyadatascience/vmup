@@ -37,8 +37,6 @@ var trayGroups = [...]string{trayRunning: "Running", trayUnknown: "Status unknow
 
 // TrayMenu returns the rows of the tray menu that depend on st: the login if it
 // is needed, a summary, a submenu for each VM, and stop all.
-//
-//wails:ignore
 func (a *App) TrayMenu(st State) []TrayItem {
 	var groups [len(trayGroups)][]TrayItem
 	for _, vm := range st.VMs {
