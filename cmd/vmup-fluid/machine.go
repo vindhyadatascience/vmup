@@ -367,7 +367,7 @@ func (s *screen) renderBanner() {
 
 func (s *screen) banner(in bannerInputs) el {
 	o, p := in.op, s.palette()
-	log := button("banner-log", "Show log", 0, fluidui.Ghost, func() { s.op[o.VM] = o.ID; s.go_(place{pageMachine, o.VM, tabActivity}) })
+	log := button("banner-log", "Show log", 0, fluidui.Ghost, func() { s.showLog(o) })
 	if o.Status == desktop.OpRunning {
 		detail := in.detail
 		title := o.Title + "…"
@@ -402,10 +402,7 @@ func (s *screen) banner(in bannerInputs) el {
 			s.start("Could not log in", func() (int, error) { return s.svc.Login(o.NeedsLogin) })
 		}))
 	} else if o.CanRetry {
-		actions = append(actions, button("banner-retry", "Try again", lucide.RotateCcw, fluidui.Outline, func() {
-			s.dismissed[o.ID] = true
-			s.start("Could not try again", func() (int, error) { return s.svc.Retry(o.ID) })
-		}))
+		actions = append(actions, button("banner-retry", "Try again", lucide.RotateCcw, fluidui.Outline, func() { s.retry(o) }))
 	}
 	actions = append(actions, iconButton("banner-dismiss", "Dismiss", lucide.X, func() { s.dismissed[o.ID] = true; s.render() }))
 	return fluidui.FlexColumn(
@@ -425,6 +422,7 @@ type overviewInputs struct {
 	unread  string // why there is no info
 	local   bool
 	busy    bool
+	doing   string // the title of what keeps it busy
 	reveal  bool
 	columns int
 	dark    bool
@@ -442,7 +440,10 @@ func (s *screen) renderOverview() {
 		in.columns = 2
 	}
 	if vm := s.vm(s.at.vm); vm != nil {
-		in.vm, in.info, in.unread, in.busy = *vm, s.infos[vm.Name], s.unread[vm.Name], s.changing(vm.Name) != nil
+		in.vm, in.info, in.unread, in.busy = *vm, s.infos[vm.Name], s.unread[vm.Name], false
+		if o := s.changing(vm.Name); o != nil {
+			in.busy, in.doing = true, o.Title
+		}
 		in.room, in.below = s.roomBelow(), s.below() != 0
 		if in.columns == 3 && vm.State != desktop.VMRunning {
 			for _, o := range s.state.Ops {
@@ -543,7 +544,7 @@ func (s *screen) recent(in overviewInputs) el {
 				text(id+"-title", o.Title).Weight(500).Truncate(),
 				small(id+"-detail", opDetail(o)).Truncate(),
 			).ID(id+"-text").Grow(1).Basis(px(0)).MinWidth(px(0)),
-			s.link(id+"-log", "Show log", func() { s.op[in.vm.Name] = o.ID; s.go_(place{pageMachine, in.vm.Name, tabActivity}) }).
+			s.link(id+"-log", "Show log", func() { s.showLog(o) }).
 				AccessibleName("Show the log of "+o.Title),
 		))
 	}
@@ -571,6 +572,21 @@ func tunnelsUp(vm desktop.VM) int {
 	return up
 }
 
+// tunnelWork is what the running operation with this title is doing to a tunnel,
+// or "" if it leaves it as it is.
+func tunnelWork(title string, p desktop.Port) string {
+	is := func(verb string) bool {
+		return strings.HasPrefix(title, verb+" tunnels to ") || strings.HasPrefix(title, verb+" tunnel "+p.Local+" to ")
+	}
+	switch {
+	case !p.Up && is("Open"):
+		return "Opening…"
+	case p.Up && is("Close"):
+		return "Closing…"
+	}
+	return ""
+}
+
 // connections are the VM's tunnels. A tunnel is opened and closed in its row, or
 // all of them above. What is behind one is browsed, never "opened", so that the
 // word has one meaning here.
@@ -584,6 +600,9 @@ func (s *screen) connections(in overviewInputs) el {
 		glyph, ink, state := lucide.Unplug, color.Color(fluidui.ColorMutedForeground), "Closed"
 		if p.Up {
 			glyph, ink, state = lucide.Plug, s.palette().ok, "Open"
+		}
+		if doing := tunnelWork(in.doing, p); doing != "" {
+			glyph, ink, state = lucide.LoaderCircle, s.palette().warn, doing
 		}
 		detail := state
 		if p.Label != "" {
@@ -609,7 +628,7 @@ func (s *screen) connections(in overviewInputs) el {
 			}
 			parts = append(parts, button(id+"-browse", "Browse", lucide.ExternalLink, v, func() {
 				s.do("Could not open the browser", func() error { return s.svc.OpenTunnel(vm.Name, p.Local) })
-			}).AccessibleName("Browse localhost:"+p.Local).WithTooltip("Show localhost:"+p.Local+" in the browser"))
+			}).AccessibleName("Browse localhost:"+p.Local+", open in browser").WithTooltip("Open localhost:"+p.Local+" in the browser"))
 		}
 		open := func() {
 			s.start("Could not open the tunnel", func() (int, error) { return s.svc.StartTunnel(vm.Name, p.Local) })

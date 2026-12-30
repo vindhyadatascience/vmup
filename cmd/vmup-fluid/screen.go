@@ -63,6 +63,7 @@ type screen struct {
 	at      place
 	tabs    map[string]string // the tab last shown of each machine
 	op      map[string]int    // the operation shown, on the Activity page ("") and tab
+	log     logView           // how its log is scrolled
 	reveal  bool              // the password is shown
 	split   bool              // two terminals side by side
 	zen     bool              // the terminal has the window to itself
@@ -75,6 +76,7 @@ type screen struct {
 
 	theming   *theming
 	toasts    *fluidui.Toaster
+	failures  []string // the IDs of those that stay, oldest first
 	regions   map[string]any
 	rebuilt   bool   // a region was, since the last layout
 	pressed   bool   // the pointer is down on a control of a region
@@ -134,6 +136,7 @@ func (s *screen) attach(v *window.View, theme string) {
 	s.theming = newTheming(v, theme)
 	v.UI.OnKey = s.shortcut
 	v.OnThemeFrame = func(fluidui.Theme) { s.post(s.render) }
+	s.post(func() { s.takeLines(s.svc.Lines()) }) // what came before there was a view
 	s.setState(s.svc.State())
 }
 
@@ -156,7 +159,7 @@ func (s *screen) post(fn func()) {
 func (s *screen) do(failed string, fn func() error) {
 	go func() {
 		if err := fn(); err != nil {
-			s.post(func() { s.toast(failed, err.Error(), fluidui.Destructive) })
+			s.post(func() { s.toast(failed, sentence(err.Error()), fluidui.Destructive) })
 		}
 	}()
 }
@@ -168,8 +171,76 @@ func (s *screen) start(failed string, fn func() (int, error)) {
 
 // toast shows a message for a while. One of a failure stays until dismissed.
 func (s *screen) toast(title, description string, v fluidui.Variant) {
-	if _, err := s.toasts.Add(fluidui.ToastOptions{Title: title, Description: description, Variant: v, Persistent: v == fluidui.Destructive}); err != nil {
-		log.Print(title, ": ", description)
+	s.addToast(fluidui.ToastOptions{Title: title, Description: description, Variant: v})
+}
+
+// mostFailures is how many toasts of failures there are at once. The toolkit
+// shows three toasts, and others wait until one of them is gone, so these must
+// leave room. Activity has what goes.
+const mostFailures = 2
+
+// addToast shows a toast in place of one that says the same.
+func (s *screen) addToast(o fluidui.ToastOptions) {
+	o.Persistent = o.Variant == fluidui.Destructive
+	for _, was := range s.toasts.State() {
+		if was.Title == o.Title && was.Description == o.Description || o.ID != "" && was.ID == o.ID {
+			_ = s.toasts.Dismiss(was.ID)
+		}
+	}
+	id, err := s.toasts.Add(o)
+	if err != nil {
+		log.Print(o.Title, ": ", o.Description)
+		return
+	}
+	if o.Persistent {
+		var kept []string
+		for _, id := range s.failures {
+			if slices.ContainsFunc(s.toasts.State(), func(t fluidui.ToastState) bool { return t.ID == id }) {
+				kept = append(kept, id)
+			}
+		}
+		s.failures = append(kept, id)
+		for len(s.failures) > mostFailures {
+			_ = s.toasts.Dismiss(s.failures[0])
+			s.failures = s.failures[1:]
+		}
+	}
+}
+
+// opToast is the ID of the toast that says how an operation ended.
+func opToast(id int) string { return "toast-op-" + strconv.Itoa(id) }
+
+// told is whether the page shown says itself how an operation on it ended. The
+// banner does, unless the terminal has the window to itself or the VM is gone, but for a copy that
+// worked only its row on Files does.
+func (s *screen) told(o desktop.Op) bool {
+	switch {
+	case s.at.page == pageActivity:
+		return true
+	case o.VM == "" || s.at.page != pageMachine || s.at.vm != o.VM || s.vm(o.VM) == nil || s.zen:
+		return false
+	case o.Copies && o.Status == desktop.OpDone:
+		return s.at.tab == tabFiles || s.at.tab == tabActivity
+	}
+	return true
+}
+
+// clearToasts takes away the toasts of failures that the page shown tells of, and
+// those of what is being tried again.
+func (s *screen) clearToasts() {
+	if s.toasts == nil {
+		return
+	}
+	for _, t := range s.toasts.State() {
+		i := slices.IndexFunc(s.state.Ops, func(o desktop.Op) bool { return opToast(o.ID) == t.ID })
+		if i < 0 {
+			continue
+		}
+		o := s.state.Ops[i]
+		again := slices.ContainsFunc(s.state.Ops[:i], func(newer desktop.Op) bool { return newer.Title == o.Title })
+		if again || s.told(o) {
+			_ = s.toasts.Dismiss(t.ID)
+		}
 	}
 }
 
@@ -181,6 +252,7 @@ func (s *screen) setState(st desktop.State) {
 			return
 		}
 		s.state = st
+		s.dropLogs()
 		s.announce(old)
 		s.syncTerminals()
 		s.settle()
@@ -192,16 +264,34 @@ func (s *screen) setState(st desktop.State) {
 // addLines takes new lines of the operations' logs, on any goroutine.
 func (s *screen) addLines(lines []desktop.Line) {
 	s.post(func() {
-		for _, l := range lines {
-			of := s.logs[l.Op]
-			for len(of) <= l.Index {
-				of = append(of, desktop.Line{})
-			}
-			of[l.Index] = l
-			s.logs[l.Op] = of
-		}
+		s.takeLines(lines)
 		s.render()
 	})
+}
+
+func (s *screen) takeLines(lines []desktop.Line) {
+	for _, l := range lines {
+		of := s.logs[l.Op]
+		for len(of) <= l.Index {
+			of = append(of, desktop.Line{})
+		}
+		of[l.Index] = l
+		s.logs[l.Op] = of
+	}
+}
+
+// dropLogs forgets the logs of operations that the app has forgotten. Lines come
+// before the state that has their operation, so newer ones are kept.
+func (s *screen) dropLogs() {
+	if len(s.state.Ops) == 0 {
+		return
+	}
+	newest := s.state.Ops[0].ID
+	for id := range s.logs {
+		if id < newest && !slices.ContainsFunc(s.state.Ops, func(o desktop.Op) bool { return o.ID == id }) {
+			delete(s.logs, id)
+		}
+	}
 }
 
 // output takes a terminal's output from the PTY manager, on its goroutine.
@@ -215,23 +305,27 @@ func (s *screen) output(out pty.Output) {
 
 // announce says how an operation ended, if the page shown does not.
 func (s *screen) announce(old desktop.State) {
+	s.clearToasts()
 	for _, o := range s.state.Ops {
 		i := slices.IndexFunc(old.Ops, func(was desktop.Op) bool { return was.ID == o.ID })
-		if i < 0 || old.Ops[i].Status != desktop.OpRunning || o.Status == desktop.OpRunning || o.Status == desktop.OpCancelled {
+		if o.Status == desktop.OpRunning || o.Status == desktop.OpCancelled {
 			continue
+		}
+		if i >= 0 && old.Ops[i].Status != desktop.OpRunning || i < 0 && old.Seq == 0 {
+			continue // it had ended before; one that is over at once is never seen running
 		}
 		if o.Login != "" && (s.noticed() || s.needsSetup() && o.Status == desktop.OpDone) {
 			continue // the banner, or the list of steps, says it
 		}
-		here := s.at.page == pageActivity || o.VM != "" && s.at.page == pageMachine && s.at.vm == o.VM
 		switch {
-		case here:
+		case s.told(o):
 		case o.Status == desktop.OpDone && o.Login != "":
 			s.toast(finished(o.Title), "", fluidui.Default)
 		case o.Status == desktop.OpDone:
 			s.toast(finished(o.Title), "It took "+took(o)+".", fluidui.Default)
 		default:
-			s.toast(unfinished(o), sentence(o.Message), fluidui.Destructive)
+			s.addToast(fluidui.ToastOptions{ID: opToast(o.ID), Title: unfinished(o), Description: sentence(o.Message), Variant: fluidui.Destructive,
+				ActionLabel: "Show log", OnAction: func() { s.showLog(o) }})
 		}
 	}
 }
@@ -382,8 +476,12 @@ func (s *screen) go_(to place) {
 	if to.term() == 0 {
 		s.zen = false
 	}
+	if was := s.at; was != to && (was.page == pageActivity || was.page == pageMachine && was.tab == tabActivity) {
+		delete(s.op, was.vm) // next time it starts with the newest
+	}
 	s.at = to
 	s.settle()
+	s.clearToasts()
 	s.scroll = true
 	s.render()
 	if id := s.at.term(); id != 0 {
@@ -486,9 +584,11 @@ func (s *screen) render() {
 	if v := s.ui.Viewport; s.rebuilt && v.W > 0 && v.H > 0 {
 		// What is new has no size until then, and a press before the next frame
 		// would miss it.
+		s.log.moved = true // the layout may move it, which is not the user's doing
 		if err := s.ui.Layout(v); err != nil {
 			log.Print("layout: ", err)
 		}
+		s.followLog()
 	}
 	s.rebuilt = false
 }
@@ -536,5 +636,6 @@ func (s *screen) update() bool {
 		}
 	}
 	changed = s.revealVM() || changed
+	changed = s.followLog() || changed
 	return s.fit() || changed
 }

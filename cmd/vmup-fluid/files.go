@@ -182,7 +182,7 @@ func (s *screen) copyRow(o desktop.Op) el {
 		detail += ", took " + took(o)
 	}
 	parts = append(parts, small(id+"-detail", detail).Truncate())
-	end := s.link(id+"-log", "Show log", func() { s.op[o.VM] = o.ID; s.go_(place{pageMachine, o.VM, tabActivity}) })
+	end := s.link(id+"-log", "Show log", func() { s.showLog(o) })
 	if o.Status == desktop.OpRunning {
 		end = s.link(id+"-cancel", "Cancel", func() { s.svc.Cancel(o.ID) }).Disabled(o.Cancelling)
 	}
