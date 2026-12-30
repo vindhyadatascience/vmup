@@ -393,6 +393,8 @@ is more, and never comes right after a title.
   the submenu has "Answer the Question…" instead.
 - The shapes are characters in the label, because Wails cannot mark an item's picture as a
   template and a black one would be lost in a dark menu.
+- The app's icon has simpler drawings for its small sizes: `wails3 task icons` renders them all,
+  and the tray's, from the SVGs in `cmd/vmup-app/build` ([every size](screens/app-icon.png)).
 - The icon is an outline with no VM running and filled with one or more. Its tooltip says the
   number, but Wails has no tooltips there on macOS.
 - An item that cannot be used now is disabled by the system's own menu, never only painted grey,
