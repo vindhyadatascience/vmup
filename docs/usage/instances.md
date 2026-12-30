@@ -3,6 +3,8 @@
 The **Instances** tab is vmup's home screen: a live table of every compute instance in
 your project, with one-key actions for the full VM lifecycle.
 
+Prefer a window? The [desktop app](desktop-app.md#vms) does the same with the same VMs.
+
 ## The instance list
 
 Instances are listed with their name, project, zone, machine type, and status

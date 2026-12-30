@@ -1,6 +1,8 @@
 # Settings
 
-Press ++comma++ to open the settings screen.
+Press ++comma++ to open the settings screen. The [desktop app](desktop-app.md#settings)
+has the same settings under **Settings** in its sidebar. They are shared, so a change in one
+applies to the other.
 
 <div class="vmup-terminal">
 <div class="vmup-terminal-bar"><span></span><span></span><span></span></div>

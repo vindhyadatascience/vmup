@@ -4,6 +4,9 @@ The **Data Disks** tab (press ++2++ or ++tab++) manages persistent disks that li
 independently of your VMs. Keep datasets, results, and anything else you can't afford to
 lose on a data disk — destroying a VM never touches them.
 
+This page shows the terminal interface. The [desktop app](desktop-app.md#data-disks) has
+the same operations under **Data disks** in its sidebar.
+
 ## Why data disks
 
 vmup VMs are designed to be disposable: spin one up for a job, destroy it when done. The
