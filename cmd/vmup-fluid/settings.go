@@ -81,7 +81,7 @@ func (s *screen) settingsPage(set desktop.Settings, f *settingsForm) el {
 			fluidui.Input().Placeholder(set.DefaultDataDir).BindValue(f.dir)).Grow(1).Basis(px(0)).MinWidth(px(0)),
 		button("set-dir-pick", "Folder…", 0, fluidui.Outline, func() {
 			go func() {
-				if p, err := s.pickPath(true); err == nil && p != "" {
+				if p, err := s.pickPath(true, f.dir.Get()); err == nil && p != "" {
 					f.dir.Set(p)
 				}
 			}()

@@ -37,6 +37,24 @@ func TestModes(t *testing.T) {
 	}
 }
 
+func TestModesOfView(t *testing.T) {
+	var m Modes
+	_, _ = m.Write([]byte("\x1b[?1049h\x1b[?1002;1006h\x1b[?1007l"))
+	if on, _ := m.On(1002); !on || !m.FullScreen() || !m.Between() {
+		t.Error("the mouse or the alternate screen is off")
+	}
+	if on, set := m.On(1007); on || !set {
+		t.Errorf("1007 is %v, %v", on, set)
+	}
+	if _, set := m.On(1000); set {
+		t.Error("1000 was never set")
+	}
+	_, _ = m.Write([]byte("\x1b[?10"))
+	if m.Between() {
+		t.Error("in the middle of a sequence")
+	}
+}
+
 func TestHistory(t *testing.T) {
 	var h history
 	h.write([]byte("\x1b[?1049h"))

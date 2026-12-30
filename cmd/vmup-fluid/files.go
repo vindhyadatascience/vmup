@@ -3,11 +3,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"log"
+	"os"
+	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/lucide"
 
+	"github.com/vindhyadatascience/vmup/internal/config"
+	"github.com/vindhyadatascience/vmup/internal/core"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 )
 
@@ -18,16 +24,53 @@ type filesForm struct {
 	folder        *fluidui.Property[bool]
 	compress      *fluidui.Property[bool]
 	problem       *fluidui.Property[string]
+	noLocal       *fluidui.Property[string] // what is wrong with the path here
+	noRemote      *fluidui.Property[string] // and with the one on the VM
 }
 
 func (s *screen) filesOf(vm string) *filesForm {
 	f := s.files[vm]
 	if f == nil {
 		f = &filesForm{direction: fluidui.NewProperty("up"), local: fluidui.NewProperty(""), remote: fluidui.NewProperty("~/"),
-			folder: fluidui.NewProperty(false), compress: fluidui.NewProperty(false), problem: fluidui.NewProperty("")}
+			folder: fluidui.NewProperty(false), compress: fluidui.NewProperty(false), problem: fluidui.NewProperty(""),
+			noLocal: fluidui.NewProperty(""), noRemote: fluidui.NewProperty("")}
 		s.files[vm] = f
 	}
 	return f
+}
+
+// mend forgets what was wrong with the form.
+func (f *filesForm) mend() {
+	for _, p := range []*fluidui.Property[string]{f.problem, f.noLocal, f.noRemote} {
+		p.Set("")
+	}
+}
+
+// refuse says why a copy was not started, and returns the field that is to blame, or "".
+func (f *filesForm) refuse(err error) string {
+	var invalid *core.InvalidConfigError
+	if errors.As(err, &invalid) {
+		empty := invalid.Reason == "it is empty"
+		switch invalid.Field {
+		case "local path":
+			switch _, missing := os.Stat(config.CanonicalPath(f.local.Get())); {
+			case empty && f.direction.Get() == "up":
+				f.noLocal.Set("Choose a file or folder.")
+			case empty:
+				f.noLocal.Set("Choose a folder.")
+			case errors.Is(missing, os.ErrNotExist):
+				f.noLocal.Set("There is no such file or folder on this computer.")
+			default:
+				f.noLocal.Set(sentence(invalid.Reason) + ".")
+			}
+			return "files-local"
+		case "remote path":
+			f.noRemote.Set("Enter a path on the VM.")
+			return "files-remote"
+		}
+	}
+	f.problem.Set(sentence(err.Error()))
+	return ""
 }
 
 type filesInputs struct {
@@ -40,6 +83,8 @@ type filesInputs struct {
 	dark    bool
 	compact bool
 	wide    bool
+	// the fields that something is wrong with
+	noLocal, noRemote bool
 }
 
 // renderFiles shows the copying of files to and from a VM. How a copy gets on
@@ -51,7 +96,8 @@ func (s *screen) renderFiles() {
 	}
 	f := s.filesOf(vm.Name)
 	in := filesInputs{vm: vm.Name, run: vm.State == desktop.VMRunning, busy: s.changing(vm.Name) != nil, down: f.direction.Get() == "down",
-		dark: s.palette().dark, compact: s.compact(), wide: s.wide()}
+		dark: s.palette().dark, compact: s.compact(), wide: s.wide(),
+		noLocal: f.noLocal.Get() != "", noRemote: f.noRemote.Get() != ""}
 	for _, o := range s.state.Ops {
 		if o.VM == vm.Name && o.Copies && len(in.copies) < 5 {
 			in.copies = append(in.copies, o)
@@ -84,6 +130,7 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 				return
 			}
 			f.direction.Set(v[0])
+			f.mend()
 			f.local.Set(map[string]string{"up": "", "down": "~/Downloads"}[v[0]]) // of no use for the other direction
 			s.post(s.render)
 		},
@@ -92,27 +139,40 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 	pick := func(folder bool) func() {
 		return func() {
 			go func() {
-				if p, err := s.pickPath(folder); err == nil && p != "" {
-					f.local.Set(p)
+				p, err := s.pickPath(folder, f.local.Get())
+				if err != nil {
+					log.Print("choosing a file: ", err)
+				}
+				if p != "" {
+					s.post(func() { f.local.Set(p); f.mend(); s.render() })
 				}
 			}()
 		}
 	}
-	chooser := []el{fluidui.Input().ID("files-local").BindValue(f.local).Placeholder("A file or folder").Grow(1).MinWidth(px(0))}
+	placeholder := "A file or folder"
+	if in.down {
+		placeholder = "A folder"
+	}
+	chooser := []el{fluidui.Input().ID("files-local").BindValue(f.local).Placeholder(placeholder).Invalid(in.noLocal).Grow(1).MinWidth(px(0)).
+		OnChange(func(string) { s.mend(f.noLocal) })}
 	if !in.down {
 		chooser = append(chooser, button("files-pick-file", "File…", 0, fluidui.Outline, pick(false)))
 	}
 	chooser = append(chooser, button("files-pick-folder", "Folder…", 0, fluidui.Outline, pick(true)))
-	labelled := func(id, name, hint string, control el) el {
-		return fluidui.FlexColumn(fluidui.NewLabel(name).ID(id+"-label").FontSize(textBody), control.Fluid(), small(id+"-hint", hint).Fluid()).ID(id + "-box").Gap(6).Fluid()
+	labelled := func(id, name, hint, input string, problem *fluidui.Property[string], control el) el {
+		return fluidui.FlexColumn(fluidui.NewLabel(name).ID(id+"-label").For(input).FontSize(textBody), control.Fluid(),
+			small(id+"-hint", hint).Fluid().BindVisible(fluidui.Computed(problem, func(t string) bool { return t == "" })),
+			s.fieldProblem(id+"-problem", problem)).ID(id + "-box").Gap(6).Fluid()
 	}
 	localName, localHint := "From this computer", "Or drop a file or folder on this page."
 	remoteName := "To " + in.vm
 	if in.down {
 		localName, localHint, remoteName = "To this computer", "A folder, or a new name for the file.", "From "+in.vm
 	}
-	here := labelled("files-here", localName, localHint, fluidui.FlexRow(chooser...).ID("files-local-row").Gap(space2))
-	there := labelled("files-there", remoteName, "~ is your home folder on the VM.", fluidui.Input().ID("files-remote").BindValue(f.remote))
+	chooser[0] = chooser[0].AccessibleName(localName)
+	here := labelled("files-here", localName, localHint, "files-local", f.noLocal, fluidui.FlexRow(chooser...).ID("files-local-row").Gap(space2))
+	there := labelled("files-there", remoteName, "~ is your home folder on the VM.", "files-remote", f.noRemote,
+		fluidui.Input().ID("files-remote").AccessibleName(remoteName).BindValue(f.remote).Invalid(in.noRemote).OnChange(func(string) { s.mend(f.noRemote) }))
 	ends := []el{here, there}
 	if in.down {
 		ends = []el{there, here}
@@ -127,10 +187,19 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 	}
 	send := button("files-send", verb, glyph, fluidui.Default, func() {
 		cp := desktop.Copy{VM: in.vm, Download: in.down, Local: f.local.Get(), Remote: f.remote.Get(), Recurse: in.down && f.folder.Get(), Compress: f.compress.Get()}
-		f.problem.Set("")
+		f.mend()
 		go func() {
 			if _, err := s.svc.CopyFiles(cp); err != nil {
-				f.problem.Set(sentence(err.Error()))
+				s.post(func() {
+					field := f.refuse(err)
+					s.render()
+					if field != "" {
+						s.ui.FocusWidget(field)
+						if field == "files-local" {
+							_ = s.ui.SetSelection(field, 0, len(f.local.Get()))
+						}
+					}
+				})
 			}
 		}()
 	}).Disabled(in.busy)
@@ -144,9 +213,15 @@ func (s *screen) filesPage(in filesInputs, f *filesForm) el {
 		Background(fluidui.Paint{Theme: fluidui.ColorCard}).Border(1, fluidui.Paint{Theme: fluidui.ColorBorder}).Radius(radiusCard)
 	if !in.down {
 		form = form.OnFileDrop(func(paths []string) error {
-			if len(paths) > 0 {
-				f.local.Set(paths[0])
+			if len(paths) == 0 {
+				return nil
 			}
+			f.local.Set(paths[0])
+			f.mend()
+			if len(paths) > 1 {
+				f.problem.Set("One file or folder is copied at a time, so only " + filepath.Base(paths[0]) + " is chosen. Put several in a folder.")
+			}
+			s.post(s.render)
 			return nil
 		})
 	}

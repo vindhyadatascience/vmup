@@ -78,7 +78,7 @@ The smallest supported size is 800x560. What changes with the size:
 
 | | under 900 | 900 to 1359 | from 1360 |
 | --- | --- | --- | --- |
-| Overview | 1 column | 2 columns (1 below about 980) | 3 columns, and below them a terminal (VM running) or recent activity (not running) |
+| Overview | 1 column | 2 columns (1 below about 980) | 3 columns, and below them the terminal last used or, with none open, recent activity |
 | Forms, settings, Files | 1 column | 1 column | 2 columns |
 | Pairs of fields in a form | stacked | side by side | side by side |
 | Activity | list above the log | list beside the log | list beside the log |
@@ -207,10 +207,12 @@ off the screen does not have.
   usually RStudio". A stopped VM's tunnels are listed without buttons.
 - Signing in: user name, password (hidden until asked) and the SSH command, each with copy.
 - Closed tunnels, facts and disks are quiet; changing them is a text button.
-- In a large window the last used terminal of a running VM is below the cards, and with none
-  open a button to open one ([vm-overview-terminal](screens/light-1600x1000/vm-overview-terminal.png)).
-  ⌘W closes it and ⇧⌘F gives it the window. A VM that is not running cannot have one, so
-  its last six operations are there, each with its log.
+- In a large window the last used terminal of a running VM is below the cards
+  ([vm-overview-terminal](screens/light-1600x1000/vm-overview-terminal.png)). ⌘W closes it
+  and ⇧⌘F gives it the window. With none open there are a row to open one and the last six
+  operations of the VM, each with its log
+  ([vm-overview](screens/light-1600x1000/vm-overview.png)). A VM that is not running has
+  only the operations.
 
 ![The overview in a large window](screens/light-1600x1000/vm-overview-terminal.png)
 
@@ -274,10 +276,14 @@ off the screen does not have.
 
 ### Terminals and files (vmup-3np.h6tm)
 
-`terminal.go`, `files.go`. [terminal](screens/light-1040x700/terminal.png),
+`terminal.go`, `termglass.go`, `termfind.go`, `files.go`. [terminal](screens/light-1040x700/terminal.png),
 [terminal-split](screens/light-1040x700/terminal-split.png),
 [terminal-focus](screens/dark-1600x1000/terminal-focus.png),
+[terminal-program](screens/dark-1040x700/terminal-program.png),
+[terminal-find](screens/light-1040x700/terminal-find.png),
+[terminal-ended](screens/light-1040x700/terminal-ended.png),
 [vm-files](screens/light-1040x700/vm-files.png),
+[vm-files-wrong](screens/light-1040x700/vm-files-wrong.png),
 [vm-files-copying](screens/light-1040x700/vm-files-copying.png)
 
 ![Two terminals side by side, dark](screens/dark-1040x700/terminal-split.png)
@@ -286,8 +292,22 @@ off the screen does not have.
   can be side by side; a 2 px line on top marks the one that has the keyboard.
 - "Only the terminal" (⇧⌘F) hides the sidebar and the header. The tabs stay.
 - A terminal takes the keyboard as soon as it is shown, and after split or full height.
-- Closing one that is still connected asks. One that ended is closed at once.
-- Files: upload or download, a path at each end, drop anywhere on the page. Running and
+- Closing one that is still connected asks. One that ended is closed at once. It says that
+  the connection (or the shell) has ended, the exit code unless that is 0, and offers
+  Reconnect and Close.
+- The wheel scrolls back. In a program with the whole screen it sends arrow keys, so that
+  less and vim scroll, or the wheel itself if the program asked for the mouse. A touchpad
+  moves line by line with the finger. Typing scrolls to the end again.
+- Two clicks select a word or path, three a line, and ⌘ click (Ctrl elsewhere) opens a web
+  address. With Option (Shift elsewhere) text can be selected in a program that has the mouse.
+- Find (⌘F) is a bar over the top right corner of the terminal. It starts at the newest
+  output and goes up with Enter, down with Shift+Enter, says "3 of 12", and ignores case.
+  Escape closes it and gives the keyboard back.
+- Lines and blocks drawn with characters join without gaps, from row to row and beside each other.
+- Another terminal of the computer is opened from ⋯ or the palette.
+- Files: upload or download, a path at each end, drop anywhere on the page. A path that is
+  missing or does not exist is said at its field, which gets the keyboard. One file or
+  folder is copied at a time; of several dropped the first is taken, and the page says so. Running and
   recent copies are below, or at the right in a wide window, with their own progress, so
   there is no banner on this tab.
 
@@ -362,6 +382,7 @@ is more, and never comes right after a title.
 | Close the terminal, also one below the overview that has the keyboard, or else the window | ⌘W | Ctrl+Shift+W |
 | Previous or next tab | ⇧⌘[ ⇧⌘] | Ctrl+Shift+Alt+[ ] |
 | Go to a VM, in the order of the sidebar | ⌘1 to ⌘9 | Ctrl+Shift+1 to 9 |
+| Find in the terminal | ⌘F | Ctrl+Shift+F |
 | Only the terminal | ⇧⌘F | Ctrl+Shift+Alt+F |
 | Refresh | ⌘R | Ctrl+Shift+R |
 | Settings | ⌘, | Ctrl+Shift+, |
@@ -403,6 +424,15 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - The selection in a field can be set only after the frame that gave it its text.
 - A scroll area built anew starts at its top, and a layout may move it and report that as
   scrolling. `followLog` sets the log's place after the layout.
+- The terminal has no public way to read its text, only to copy a selection. `termglass.go`
+  selects by sending it pointer events, with a clipboard of its own for the moment, and so
+  finds text and opens links. While it does that the program's mouse modes are off and what
+  the terminal answers is dropped.
+- For the wheel the terminal sends one arrow per event, however far it moved, and only if the
+  program set mode 1007, which few do. The glass over it does that instead. The modes come
+  from `pty.Modes`, since the terminal does not tell them.
+- The rows of a terminal are 21 high and the font's boxes 16. `WithTextEffect` stretches
+  those characters. A new version of the toolkit may change the font: `boxInk` has its measures.
 - A toaster shows three toasts and makes the others wait, also behind those that stay.
 
 ## Not done yet
@@ -412,6 +442,8 @@ What was learned about FluidUI (Wails v3.2.0) and is not obvious:
 - Only macOS was looked at closely. On Linux the first frame is checked by CI, drawn in
   software. For Windows the app is only compiled.
 - The sidebar has a fixed width and cannot be hidden except with Only the terminal.
+
+- The find bar shows one match at a time and does not mark the others.
 
 ## Taking the pictures
 

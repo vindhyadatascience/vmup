@@ -60,7 +60,7 @@ const (
 
 // restored are the private modes worth restoring. What is missing on purpose is
 // synchronized output (2026), which would hide everything until it ends.
-var restored = []int{1, 6, 7, 9, 12, 25, 45, 47, 66, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 1047, 1049, 2004}
+var restored = []int{1, 6, 7, 9, 12, 25, 45, 47, 66, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1015, 1016, 1047, 1049, 2004}
 
 // maxPartial is how much of a long string is kept. The rest can be missing: it
 // only matters that it is a string.
