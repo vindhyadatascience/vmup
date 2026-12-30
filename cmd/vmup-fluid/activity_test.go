@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 
 	"github.com/vindhyadatascience/vmup/internal/desktop"
+	"github.com/vindhyadatascience/vmup/internal/fakecloud"
 )
 
 // opScreen is pressScreen with these operations, the newest first. None may have
@@ -203,7 +204,8 @@ func TestRetryShowsTheNewLog(t *testing.T) {
 }
 
 func TestTunnelsOpenAndClose(t *testing.T) {
-	s := diskScreen(t)
+	opened := make(chan string, 1)
+	s := cloudScreen(t, func(c *fakecloud.Cloud) { c.Opened = func(url string) { opened <- url } })
 	s.go_(place{pageMachine, "analysis", tabOverview})
 	port := func(up bool) string {
 		for _, p := range s.vm("analysis").Ports {
@@ -217,6 +219,7 @@ func TestTunnelsOpenAndClose(t *testing.T) {
 	press(t, s, closed+"-open")
 	until(t, s, "the tunnel", func() bool { return port(false) == "" && s.has(closed+"-browse") && s.has("tunnels-close") })
 	press(t, s, closed+"-browse")
+	until(t, s, "the browser", func() bool { return len(opened) == 1 }) // it needs the tunnel, so before that is closed
 	press(t, s, "tunnels-close")
 	until(t, s, "no tunnels", func() bool { return port(true) == "" && s.has("tunnels-open") && !s.has(closed+"-browse") })
 	if got := toasts(s); got != "" {

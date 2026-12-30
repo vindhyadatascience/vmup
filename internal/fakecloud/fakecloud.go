@@ -51,6 +51,9 @@ type Cloud struct {
 	// NoGCloud is whether the gcloud command line is missing. Set it before the
 	// first operation.
 	NoGCloud bool
+	// Opened, if set, is told of what would open in the browser, on any
+	// goroutine. Set it before the first operation.
+	Opened func(url string)
 
 	mu     sync.Mutex
 	home   string

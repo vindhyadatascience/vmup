@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/fluidui"
 	"github.com/wailsapp/wails/v3/pkg/fluidui/window"
 
+	"github.com/vindhyadatascience/vmup/internal/config"
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 	"github.com/vindhyadatascience/vmup/internal/pty"
 )
@@ -22,7 +23,12 @@ import (
 func fakeScreen(t *testing.T, mode string) *screen {
 	t.Helper()
 	t.Setenv(fakeEnv, mode)
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := config.SaveSettings(config.Settings{}); err != nil { // forget those of an earlier test
+		t.Fatal(err)
+	}
 	s := newScreen()
 	hooks := desktop.Hooks{
 		Emit: func(_ string, data any) {
