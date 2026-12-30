@@ -3,7 +3,7 @@
 // Command vmup-fluid is the vmup desktop app drawn with Wails FluidUI, a Go
 // widget toolkit painted on the GPU, instead of React in a web view. What it
 // does is in internal/desktop, as for cmd/vmup-app; this package only draws it.
-// docs/design/desktop.md is its design.
+// design/desktop.md is its design.
 //
 // On Linux it needs the GTK 4 development files, so there it is only compiled
 // with the build tag "desktop". With CGO_ENABLED=0 it needs the tag "purego".

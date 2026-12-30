@@ -12,7 +12,7 @@ import (
 	"github.com/vindhyadatascience/vmup/internal/core"
 )
 
-// The design tokens. docs/design/desktop.md explains them; keep the two in step.
+// The design tokens. design/desktop.md explains them; keep the two in step.
 
 // Spacing is a 4 pixel scale.
 const (

@@ -1,7 +1,7 @@
 version: '3'
 
 # The vmup desktop app drawn on the GPU in Go, with no web view. Its design is in
-# docs/design/desktop.md. Run the tasks from this directory with the Wails CLI
+# design/desktop.md. Run the tasks from this directory with the Wails CLI
 # (wails3 task <name>) or go-task:
 #
 #   wails3 task build    bin/vmup-fluid, for this system (DEV=true keeps automation)

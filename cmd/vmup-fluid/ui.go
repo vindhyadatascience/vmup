@@ -16,7 +16,7 @@ import (
 	"github.com/vindhyadatascience/vmup/internal/desktop"
 )
 
-// The components every screen is made of. docs/design/desktop.md says when to
+// The components every screen is made of. design/desktop.md says when to
 // use which.
 
 type el = fluidui.Element
