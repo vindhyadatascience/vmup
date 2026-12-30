@@ -53,7 +53,8 @@ type GCloud interface {
 
 	// These run on the VM, over SSH.
 	FindDiskDevice(ctx context.Context, vm config.Config, disk string, onRetry func(attempt int)) (string, error)
-	HasFilesystem(ctx context.Context, vm config.Config, device string) (bool, error)
+	// FilesystemType returns "" for a blank device.
+	FilesystemType(ctx context.Context, vm config.Config, device string) (string, error)
 	FormatDisk(ctx context.Context, vm config.Config, device, fsType string) error
 	MountDisk(ctx context.Context, vm config.Config, device, mountPoint, mode string) error
 	UnmountDisk(ctx context.Context, vm config.Config, device string) error
@@ -214,8 +215,8 @@ func (realGCloud) FindDiskDevice(ctx context.Context, vm config.Config, disk str
 	return gcloud.FindDiskDevice(ctx, vm, disk, onRetry)
 }
 
-func (realGCloud) HasFilesystem(ctx context.Context, vm config.Config, device string) (bool, error) {
-	return gcloud.HasFilesystem(ctx, vm, device)
+func (realGCloud) FilesystemType(ctx context.Context, vm config.Config, device string) (string, error) {
+	return gcloud.FilesystemType(ctx, vm, device)
 }
 
 func (realGCloud) FormatDisk(ctx context.Context, vm config.Config, device, fsType string) error {

@@ -70,7 +70,7 @@ type instance struct {
 type disk struct {
 	zone, kind, sizeGB string
 	users              map[string]string // the mode it is attached in, by VM
-	filesystem         bool
+	filesystem         string            // "" if blank
 }
 
 // New returns a Core over a Cloud with a few VMs and disks. It makes home the
@@ -140,7 +140,7 @@ func (c *Cloud) seed() error {
 	c.disks[key{Project, "datasets"}].users["analysis"] = "rw"
 	// Not managed by vmup yet: there to be imported.
 	c.disks[key{Project, "unmanaged"}] = &disk{zone: zone, kind: "pd-standard", sizeGB: "100",
-		users: map[string]string{}, filesystem: true}
+		users: map[string]string{}, filesystem: "ext4"}
 	return nil
 }
 
@@ -171,7 +171,11 @@ func (c *Cloud) AddDisk(d config.DiskConfig, users map[string]string) error {
 	defer c.mu.Unlock()
 	on := map[string]string{}
 	maps.Copy(on, users)
-	c.disks[key{d.ProjectID, d.Name}] = &disk{zone: d.Zone, kind: d.DiskType, sizeGB: d.SizeGB, users: on, filesystem: d.Formatted == "true"}
+	fs := ""
+	if d.Formatted == "true" {
+		fs = "ext4"
+	}
+	c.disks[key{d.ProjectID, d.Name}] = &disk{zone: d.Zone, kind: d.DiskType, sizeGB: d.SizeGB, users: on, filesystem: fs}
 	return nil
 }
 
@@ -362,17 +366,17 @@ func (c *Cloud) FindDiskDevice(ctx context.Context, _ config.Config, name string
 	return devicePrefix + name, c.wait(ctx, 0.2)
 }
 
-func (c *Cloud) HasFilesystem(_ context.Context, vm config.Config, device string) (bool, error) {
+func (c *Cloud) FilesystemType(_ context.Context, vm config.Config, device string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	d := c.disks[key{vm.ProjectID, strings.TrimPrefix(device, devicePrefix)}]
 	if d == nil {
-		return false, errors.New("no such device")
+		return "", errors.New("no such device")
 	}
 	return d.filesystem, nil
 }
 
-func (c *Cloud) FormatDisk(ctx context.Context, vm config.Config, device, _ string) error {
+func (c *Cloud) FormatDisk(ctx context.Context, vm config.Config, device, fsType string) error {
 	if err := c.wait(ctx, 1); err != nil {
 		return err
 	}
@@ -382,7 +386,7 @@ func (c *Cloud) FormatDisk(ctx context.Context, vm config.Config, device, _ stri
 	if d == nil {
 		return errors.New("no such device")
 	}
-	d.filesystem = true
+	d.filesystem = fsType
 	return nil
 }
 

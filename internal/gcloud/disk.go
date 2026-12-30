@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -98,27 +99,34 @@ func FindDiskDevice(ctx context.Context, vmCfg config.Config, diskName string, o
 	return "", fmt.Errorf("could not resolve device for disk '%s'", diskName)
 }
 
-// HasFilesystem reports whether the device already has a filesystem. Callers
-// format the device if it has none, so anything short of a clear answer is an
-// error. blkid exits with 2 both for a blank device and for one it cannot read,
-// hence the read before it.
-func HasFilesystem(ctx context.Context, vmCfg config.Config, device string) (bool, error) {
+// FilesystemType returns the type of the filesystem on the device as mount and
+// /etc/fstab take it, or "" for a blank device. Callers format the device if it
+// is blank, so anything short of a clear answer is an error. blkid exits with 2
+// both for a blank device and for one it cannot read, hence the read before it.
+func FilesystemType(ctx context.Context, vmCfg config.Config, device string) (string, error) {
 	out, err := RunSSHCommand(ctx, vmCfg, fmt.Sprintf(
 		"sudo head -c 4096 %s > /dev/null && { sudo blkid %s; echo blkid-exit=$?; }", device, device))
 	if err != nil {
-		return false, fmt.Errorf("check filesystem: %w", err)
+		return "", fmt.Errorf("check filesystem: %w", err)
 	}
 	return parseBlkid(out)
 }
 
-func parseBlkid(out string) (bool, error) {
+// The space keeps out PTTYPE and SEC_TYPE. The type goes into a root command.
+var blkidType = regexp.MustCompile(` TYPE="([A-Za-z0-9_.-]+)"`)
+
+func parseBlkid(out string) (string, error) {
 	switch {
 	case strings.HasSuffix(out, "blkid-exit=0"):
-		return true, nil
+		if m := blkidType.FindStringSubmatch(out); m != nil {
+			return m[1], nil
+		}
+		// Something else is on it, such as a partition table: not blank.
+		return "auto", nil
 	case out == "blkid-exit=2": // nothing recognised on the device
-		return false, nil
+		return "", nil
 	}
-	return false, fmt.Errorf("check filesystem: unexpected answer from blkid: %q", out)
+	return "", fmt.Errorf("check filesystem: unexpected answer from blkid: %q", out)
 }
 
 // FormatDisk formats a device with the given filesystem type.
